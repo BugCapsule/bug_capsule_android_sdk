@@ -108,10 +108,10 @@ class UploadOutbox(
      * Uploads queued capsules, oldest first, while [allowed] holds. Returns the
      * result for [onlyId] when given ("queued" when it was not attempted).
      */
-    fun flush(upload: (ByteArray) -> UploadResult, allowed: () -> Boolean, onlyId: String? = null): UploadResult? =
-        synchronized(flushLock) { flushOnce(upload, allowed, onlyId) }
+    fun flush(upload: (ByteArray) -> UploadResult, allowed: () -> Boolean, onlyId: String? = null, admission: ((String) -> UploadResult?)? = null): UploadResult? =
+        synchronized(flushLock) { flushOnce(upload, allowed, onlyId, admission) }
 
-    private fun flushOnce(upload: (ByteArray) -> UploadResult, allowed: () -> Boolean, onlyId: String?): UploadResult? {
+    private fun flushOnce(upload: (ByteArray) -> UploadResult, allowed: () -> Boolean, onlyId: String?, admission: ((String) -> UploadResult?)?): UploadResult? {
         var mine: UploadResult? = null
         val retryAt = retryAtMs
         if (retryAt != null && nowMs() < retryAt) {
@@ -130,7 +130,9 @@ class UploadOutbox(
                 synchronized(lock) { Files.deleteQuietly(entry.file) }
                 continue
             }
-            val result = upload(bytes)
+            val decision = admission?.invoke(entry.capsuleId)
+            if (closed || !allowed()) break
+            val result = decision ?: upload(bytes)
             if (entry.capsuleId == onlyId) mine = result
             if (result.status == UploadStatus.RETRY_LATER) {
                 attempts[entry.capsuleId] = (attempts[entry.capsuleId] ?: 0) + 1

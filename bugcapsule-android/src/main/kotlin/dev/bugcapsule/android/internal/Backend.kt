@@ -47,6 +47,7 @@ sealed class ConfigFetchResult {
 /** How the SDK talks to the backend; tests substitute a fake. */
 interface Transport {
     fun fetchConfig(): ConfigFetchResult
+    fun admission(id: String): UploadResult? = null
     fun upload(bytes: ByteArray): UploadResult
 
     /**
@@ -100,6 +101,18 @@ internal class BackendClient(
             ConfigFetchResult.Failed(e.toString())
         } finally {
             conn?.disconnect()
+        }
+    }
+
+    override fun admission(id: String): UploadResult? {
+        val body = Json.stringify(mapOf("capsuleId" to id)).toByteArray(Charsets.UTF_8)
+        val decision = post("/v1/capture-admission", body, "application/json", gzipEncoded = false) { json ->
+            UploadResult(UploadStatus.UPLOADED, serverId = J.str(json?.get("action")))
+        }
+        return when (decision.serverId) {
+            "skip" -> UploadResult(UploadStatus.UPLOADED, message = "scenario_covered")
+            "retry" -> UploadResult(UploadStatus.RETRY_LATER, message = "scenario_reserved")
+            else -> null
         }
     }
 

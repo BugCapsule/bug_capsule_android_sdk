@@ -1,3 +1,7 @@
+## 0.5.0 — 2026-12-18
+
+- Distinguish failure scenarios within a session. Check coverage before sending queued recordings. Older servers continue to receive uploads.
+
 # 0.4.1-beta.8 — 2026-11-09
 
 - Recover previous-session crashes before exposing monitoring; wait for preparation during flush and preserve close requests even when the startup queue is full. Closed sessions cannot reopen.

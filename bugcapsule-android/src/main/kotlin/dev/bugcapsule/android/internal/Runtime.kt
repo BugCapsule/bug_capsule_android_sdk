@@ -175,6 +175,7 @@ internal class Runtime(
     @Volatile
     private var firstCapsuleAcceptedAt: Long? = null
     private val capturedSignatures = Collections.synchronizedSet(HashSet<String>())
+    @Volatile private var scenarioHint = 0
     private val seenSignatures = Collections.synchronizedSet(HashSet<String>())
 
     private val capsulesWritten = java.util.concurrent.atomic.AtomicInteger()
@@ -324,7 +325,12 @@ internal class Runtime(
         if (!recording && mon == null) return
         try {
             val clean = sanitizeEvent(type, data) ?: return
-            if (recording) append(type, clean)
+            if (recording) {
+                if (type == EventTypes.ACTION || type == EventTypes.ROUTE || type == EventTypes.HTTP) {
+                    scenarioHint = listOf(type, clean["id"], clean["location"], clean["method"], clean["url"]?.toString()?.substringBefore('?'), clean["status"]).hashCode()
+                }
+                append(type, clean)
+            }
             mon?.onRecorded(type, clean)
             if (type == EventTypes.ACTION && mon != null && config.enableUserInteractionTracing) {
                 (clean["id"] as? String)?.let { id -> host.postToMain { screenTracer?.onAction(id) } }
@@ -969,10 +975,11 @@ internal class Runtime(
         record(EventTypes.FAILURE, event)
         journal?.flush()
         lastFailure = failure
-        val capture = seenSignatures.add(failure.signature) &&
+        val key = failure.signature + ":" + scenarioHint
+        val capture = seenSignatures.add(key) &&
             config.autoCaptureOnFailure &&
             capsulesWritten.get() < config.maxCapsulesPerSession &&
-            capturedSignatures.add(failure.signature)
+            capturedSignatures.add(key)
         val capsuleId = if (capture) Ids.uuidV4() else null
         val captured = mon?.let { failureEvent(it, failure, error, fatal, capsuleId) }
         if (!capture || capsuleId == null) return
@@ -1497,6 +1504,7 @@ internal class Runtime(
                 return if (onlyId == null) null else UploadResult(UploadStatus.RETRY_LATER, message = "waiting for remote config")
             }
             box.flush(
+                admission = t::admission,
                 upload = { bytes ->
                     val result = t.upload(bytes)
                     // A kill switch or a refused credential since the last fetch: the config says what to do.
@@ -1907,6 +1915,7 @@ internal class Runtime(
     private fun observed(t: Transport): Transport = object : Transport {
         override fun fetchConfig(): ConfigFetchResult = t.fetchConfig()
 
+        override fun admission(id: String) = t.admission(id)
         override fun upload(bytes: ByteArray): UploadResult = t.upload(bytes).also {
             if (it.status == UploadStatus.UPLOADED && firstCapsuleAcceptedAt == null) firstCapsuleAcceptedAt = System.currentTimeMillis()
         }
