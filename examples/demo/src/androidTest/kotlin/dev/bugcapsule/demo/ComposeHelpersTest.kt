@@ -25,6 +25,18 @@ class ComposeHelpersTest {
     fun trackedTextSensitivePasswordAndSemanticAction() {
         assertTrue("BugCapsule records in the instrumented app", BugCapsule.isRecording)
         compose.setContent { AccountScreen() }
+        // A freshly booted emulator can resume the host before its semantics tree attaches.
+        compose.waitUntil(10_000) {
+            try {
+                compose.onNodeWithTag("email").assertExists()
+                true
+            } catch (e: IllegalStateException) {
+                if (e.message?.contains("No compose hierarchies") != true) throw e
+                false
+            } catch (_: AssertionError) {
+                false
+            }
+        }
         compose.onNodeWithTag("email").performTextInput("qa@example.com")
         compose.onNodeWithTag("password").performTextInput("hunter2")
         compose.onNodeWithTag("signIn").performClick()
