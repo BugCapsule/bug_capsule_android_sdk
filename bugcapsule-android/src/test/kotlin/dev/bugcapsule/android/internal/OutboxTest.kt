@@ -28,6 +28,17 @@ class OutboxTest {
     private fun ids(o: UploadOutbox) = o.entries().map { it.capsuleId }
 
     @Test
+    fun coveredScenarioDoesNotUpload() {
+        val box = outbox()
+        box.enqueue("covered", capsule())
+        box.flush(upload = { error("unexpected upload") }, allowed = { true }, admission = {
+            assertEquals("covered", it)
+            UploadResult(UploadStatus.UPLOADED)
+        })
+        assertTrue(ids(box).isEmpty())
+    }
+
+    @Test
     fun countLimitEvictsOldestFirst() {
         val o = outbox(OutboxLimits(maxCount = 3))
         for (i in 1..5) {
