@@ -5,6 +5,10 @@ import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+// JSONObject.wrap returns strings verbatim, including decimal wire values.
+internal fun encodePatchInput(value: Any?): ByteArray =
+    (if (value is String) JSONObject.quote(value) else JSONObject.wrap(value).toString()).toByteArray()
+
 /**
  * A module the app ships a fallback for, and that patches may replace. The
  * schemas are canonical type text (`int`, `dec(2)`, `rec(a:int,b:str)`); a
@@ -90,7 +94,7 @@ class BugCapsulePatch private constructor(
     fun <I, O> call(module: PatchModule<I, O>, input: I, timeoutMs: Long = 50): PatchResult<O> {
         if (!available) return PatchResult(module.fallback(input), PatchSource.BUNDLED, unavailableReason)
         return try {
-            val body = invoke(NativeBridge.OP_EVAL, module.id.toByteArray(), JSONObject.wrap(module.encode(input)).toString().toByteArray(), timeoutMs)
+            val body = invoke(NativeBridge.OP_EVAL, module.id.toByteArray(), encodePatchInput(module.encode(input)), timeoutMs)
             PatchResult(module.decode(JSONObject(String(body)).get("output")), PatchSource.PATCHED)
         } catch (e: PatchException) {
             PatchResult(module.fallback(input), PatchSource.BUNDLED, e.code)
