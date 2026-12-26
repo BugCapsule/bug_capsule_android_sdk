@@ -39,10 +39,9 @@ those checks. Each package's LICENSE is authoritative for its license.
 
 ## Android patch runtime release gate
 
-For 0.4.1-beta.7, `release/patch-runtime.json` records the reviewed runtime's
-original engine commit, Rust toolchain, build-log digest and three library hashes.
-The compiled Rust inputs are unchanged at the engine commit recorded separately
-as `compiledInputsEquivalentTo`; this is source equivalence, not a rebuild claim.
+For 0.5.1, `release/patch-runtime.json` records the runtime's engine
+commit, Rust toolchain, build log digest and three library hashes.
+This release rebuilds the runtime from engine b3f5412 with locked dependencies.
 
 Set `BCPATCH_ENGINE` to that verified engine build directory and run
 `scripts/sync_patch_runtime.sh`. Reviewed native libraries are tracked so a clean

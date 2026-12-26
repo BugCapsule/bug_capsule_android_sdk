@@ -1,12 +1,12 @@
 {
-  "schemaVersion": 1,
-  "engineSourceCommit": "84e0431ed5c1cffb4a2b3606f9f00fe7d1ba0179",
-  "compiledInputsEquivalentTo": "84e0431ed5c1cffb4a2b3606f9f00fe7d1ba0179",
+  "engineSourceCommit": "b3f5412bdb0538f480683bda333618f10a31cd25",
+  "compiledInputsEquivalentTo": "b3f5412bdb0538f480683bda333618f10a31cd25",
+  "buildLogSha256": "c7ba08ee48ab5968cdc75566b6b18c4cd37ff042203b79818c29f660bc302699",
   "rustToolchain": "1.99.1",
-  "buildLogSha256": "0876d4335e4393c58a79e576b3f261bdc5d83dfa01f66a3e7f4b8f16b50a0285",
   "files": {
-    "arm64-v8a/libbcpatch.so": "ba25c47c0b6259d2bcf3d19030f0d2637b24a1f6ec32dfdc7f75b83b870ed109",
-    "armeabi-v7a/libbcpatch.so": "a8e3aba0b2728a1ebd97803e1474124e764c77b03845c385cad075bc7250319f",
-    "x86_64/libbcpatch.so": "a22ce7151603022f0bf89246d8aed1909ac5feb6ea78e3f18f98e5cb1bee6e0f"
-  }
+    "arm64-v8a/libbcpatch.so": "94110a0ed926ece9be4601f232e432a6c1f4f11e4f9a42dbdb5bdd7573207b0d",
+    "armeabi-v7a/libbcpatch.so": "01859c0f52c048379e2316a0c16b167610a1eaf514ec7cbc1451458dd369c1f4",
+    "x86_64/libbcpatch.so": "fbc01395acaee4f98e2081d8375723f24d91259847237443bd55227f76d700f3"
+  },
+  "schemaVersion": 1
 }
