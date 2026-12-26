@@ -16,6 +16,9 @@ jobs:
       - run: python3 scripts/test_patch_runtime.py
       - run: python3 scripts/validate_patch_runtime.py
       - run: ./gradlew test lintRelease publishAll
+        env:
+          # Robolectric fetches its SDK jars outside Gradle's Maven resolver.
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
       - run: python3 scripts/validate_patch_runtime.py --aar bugcapsule-patch/build/outputs/aar/bugcapsule-patch-release.aar
       - run: sh bugcapsule-ndk/src/test/native/smoke.sh
       - uses: actions/upload-artifact@v7
