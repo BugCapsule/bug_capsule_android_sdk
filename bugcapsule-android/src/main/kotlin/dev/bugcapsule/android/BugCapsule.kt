@@ -110,6 +110,7 @@ object BugCapsule {
             runtime = rt
             pendingCollection?.let { rt.setCollectionEnabled(it) }
             rt.start()
+            dev.bugcapsule.android.experience.BugCapsuleExperience.onInit(rt)
         } catch (e: Throwable) {
             SdkLog.w("BugCapsule setup failed; the app runs without capture: $e")
         }
@@ -163,6 +164,9 @@ object BugCapsule {
 
     @JvmStatic
     val isInitialized: Boolean get() = runtime != null
+
+    /** The started runtime (Experience Analytics binds to it). */
+    internal fun runtimeOrNull(): Runtime? = runtime
 
     @JvmStatic
     val isReplaying: Boolean get() = runtime?.isReplaying ?: false
@@ -476,7 +480,16 @@ object BugCapsule {
     fun captureException(error: Throwable, options: CaptureOptions? = null): String? {
         val rt = runtime ?: return null
         val mechanism = dev.bugcapsule.android.monitoring.ExceptionMapper.Mechanism("manual", true)
-        rt.monitoring?.let { return it.captureException(error, mechanism, options)?.eventId }
+        rt.monitoring?.let { m ->
+            val captured = m.captureException(error, mechanism, options)
+            rt.experience?.let { ea ->
+                try {
+                    ea.onFailure(captured?.eventId, captured?.traceId, null, true, "exception", false)
+                } catch (_: Throwable) {
+                }
+            }
+            return captured?.eventId
+        }
         rt.withMonitoring { it.captureException(error, mechanism, options) } // during startup: sent once prepared
         return null
     }

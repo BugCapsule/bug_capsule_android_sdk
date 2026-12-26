@@ -48,6 +48,8 @@ fun BugCapsuleScreen(name: String) {
     SideEffect { BugCapsule.markFramework("compose") }
     DisposableEffect(name) {
         BugCapsule.startScreen(name, "ui.load", view)
+        // Experience Analytics screen visit (a no-op unless BugCapsuleExperience was started).
+        dev.bugcapsule.android.experience.BugCapsuleExperience.onScreenDeclared(name, view.context)
         onDispose { }
     }
 }

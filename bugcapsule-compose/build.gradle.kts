@@ -22,4 +22,8 @@ dependencies {
     implementation(libs.compose.material3)
 
     testImplementation(libs.junit)
+    // EA-59: Compose scroll geometry tests on Robolectric (test only).
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.activity.compose)
 }

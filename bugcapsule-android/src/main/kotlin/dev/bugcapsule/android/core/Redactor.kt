@@ -1,5 +1,6 @@
 package dev.bugcapsule.android.core
 
+import dev.bugcapsule.android.experience.EaPrivacy
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 
@@ -154,6 +155,167 @@ class Redactor @JvmOverloads constructor(
         return if (out == text) text else out
     }
 
+    // ---------------------------------- Experience values after the shared rules (D54, D57 e)
+
+    /**
+     * Experience labels and property values, which the shared Experience
+     * rules (`EaPrivacy.scrubText`, the backend's canonical form) already
+     * scrubbed. Every device rule and app rule (extra keys, patterns) still
+     * runs, except the built-in auth-scheme rule, which the shared D53 (e)
+     * rule replaces (so `Token balance` stays a plain phrase). A scheme word
+     * and its token are one pair value (`favcolor=Token abcdefghij`). Existing
+     * markers are left alone: a pair value that already starts with a marker
+     * (`password==[REDACTED]`, `user[password]=[REDACTED]/…`) is kept, and a
+     * value is redacted only up to the next marker. Adjacent markers merge and
+     * the step repeats until stable (at most 4 passes), so a second pass
+     * changes nothing. Public [scrubText] is unchanged.
+     */
+    internal fun scrubTextAfterShared(text: String): String {
+        var out = text
+        for (i in 0 until 4) {
+            val next = scrubAfterSharedOnce(out)
+            if (next == out) break
+            out = next
+        }
+        return if (out == text) text else out
+    }
+
+    /** The value up to the first marker and the rest; null when the value (after `=`, `＝` or a quote) already is a marker. */
+    private fun sharedHead(value: String): Pair<String, String>? {
+        val m = SHARED_MARKER.matcher(value)
+        val at = if (m.find()) m.start() else -1
+        val before = if (at < 0) value else value.substring(0, at)
+        if (before.trimStart('=', '\uFF1D', '"', '\'').isEmpty()) return null
+        return before to (if (at < 0) "" else value.substring(at))
+    }
+
+    /**
+     * D58 f (item 10): a device `=`/`:` pair rule locates the value like the
+     * shared rule and never leaves a marker followed by the value it hid.
+     * After the name and separator: the rest of a separator run (`=`, `＝`,
+     * `>`, `:` not followed by `redacted`), then spaces and default-ignorables
+     * (`\p{Cf}`), then an optional `\` before a quote. A closed quote is the
+     * value, quotes included; otherwise the token up to whitespace or
+     * `, ; & ) ] }` (`[REDACTED]` is one unit, a Cf never ends it, a scheme
+     * word takes its token). A value the shared rules already redacted (it
+     * starts with a marker after `=` or quotes, or is only markers) is left
+     * alone; otherwise it is redacted through its end, or up to a marker inside
+     * an unquoted token.
+     */
+    private inline fun devicePairs(text: String, head: Pattern, url: Boolean, isName: (String) -> Boolean): String {
+        val m = head.matcher(text)
+        val sb = StringBuilder()
+        var last = 0
+        var from = 0
+        val n = text.length
+        while (from <= n && m.find(from)) {
+            val sepEnd = m.end()
+            from = sepEnd
+            if (!isName(m.group(1))) continue
+            var i = sepEnd
+            while (i < n && (text[i] == '=' || text[i] == '\uFF1D' || text[i] == '>' || (text[i] == ':' && !text.startsWith(":redacted", i)))) i++
+            while (i < n) {
+                val cp = text.codePointAt(i)
+                if ((cp != '\n'.code && isWs(cp)) || Character.getType(cp) == Character.FORMAT.toInt()) i += Character.charCount(cp) else break
+            }
+            // D62 b′ (app keys too): punctuation and a string prefix letter before an opening quote stay
+            // (`favcolor=("x")`, `favcolor=@"x"`); the quoted value is redacted.
+            i += EaPrivacy.quotePrefix(text.substring(i, minOf(i + 8, n))).length
+            if (i + 1 < n && text[i] == '\\' && (text[i + 1] == '"' || text[i + 1] == '\'')) i++
+            val start = i
+            if (url && text.startsWith("//", start)) continue
+            val q = text.getOrNull(start)
+            val close = if (q == '"' || q == '\'') text.indexOf(q, start + 1) else -1
+            val end: Int
+            val quoted = close > 0
+            if (quoted) {
+                end = close + 1
+            } else {
+                var j = start
+                while (j < n) {
+                    if (text.startsWith(PLACEHOLDER, j)) {
+                        j += PLACEHOLDER.length
+                        continue
+                    }
+                    val cp = text.codePointAt(j)
+                    if (Character.getType(cp) != Character.FORMAT.toInt() && (isWs(cp) || cp in TOKEN_STOP)) break
+                    // D60: the value ends before a run of `/ = : > ;` or default-ignorables that a secret pair follows
+                    // (`password=x/token="v"`, a shared or a device/app name); that pair is scanned on its own.
+                    if (EaPrivacy.boundaryAt(text, j) > 0) {
+                        var k = j
+                        while (k < n) {
+                            val w = EaPrivacy.boundaryAt(text, k)
+                            if (w == 0) break
+                            k += w
+                        }
+                        if (k < n && (EaPrivacy.secretPairAt(text, k) || devicePairAt(text, k))) break
+                        j = k
+                        continue
+                    }
+                    j += Character.charCount(cp)
+                }
+                if (SCHEME_WORD.matcher(text.substring(start, j)).matches()) {
+                    val t = SCHEME_TOKEN.matcher(text).region(j, n)
+                    if (t.lookingAt()) j = t.end()
+                }
+                end = j
+            }
+            val value = text.substring(start, end)
+            val bare = value.trimStart('=', '\uFF1D', '"', '\'')
+            if (value.isEmpty() || bare.startsWith(PLACEHOLDER) || bare.startsWith(":redacted") || MARKER_ONLY.matcher(value).matches()) {
+                from = maxOf(end, sepEnd)
+                continue
+            }
+            val cut = if (quoted) end else start + value.indexOf(PLACEHOLDER).let { if (it < 0) value.length else it }.let { k ->
+                value.indexOf(":redacted").let { r -> if (r in 0 until k) r else k }
+            }
+            if (quoted) {
+                // A quoted value keeps its quotes (an escaped closing quote too), as the shared rule does (D62 b′).
+                val innerEnd = if (close - 1 > start && text[close - 1] == '\\') close - 1 else close
+                sb.append(text, last, start + 1).append(PLACEHOLDER)
+                last = innerEnd
+            } else {
+                sb.append(text, last, start).append(PLACEHOLDER)
+                last = cut
+            }
+            from = maxOf(cut, sepEnd)
+        }
+        return if (last == 0 && sb.isEmpty()) text else sb.append(text, last, n).toString()
+    }
+
+    /** A device- or app-sensitive name and its `=` or `:` start exactly at [i]. */
+    private fun devicePairAt(text: String, i: Int): Boolean {
+        val e = EQUALS_NAME.matcher(text).region(i, text.length).useTransparentBounds(true).useAnchoringBounds(false)
+        if (e.lookingAt() && isSensitiveQueryKey(e.group(1))) return true
+        val c = COLON_NAME.matcher(text).region(i, text.length).useTransparentBounds(true).useAnchoringBounds(false)
+        return c.lookingAt() && isSensitiveKey(c.group(1))
+    }
+
+    private fun isWs(cp: Int): Boolean = cp in 0x09..0x0D || cp == 0x20 || cp == 0xA0 || cp == 0x1680 || cp in 0x2000..0x200A ||
+        cp == 0x2028 || cp == 0x2029 || cp == 0x202F || cp == 0x205F || cp == 0x3000 || cp == 0xFEFF
+
+    private fun scrubAfterSharedOnce(text: String): String {
+        if (text.length < 5) return text
+        var out = text
+        out = JWT.matcher(out).replaceAll(Matcher.quoteReplacement(PLACEHOLDER))
+        out = KNOWN_KEYS.matcher(out).replaceAll(Matcher.quoteReplacement(PLACEHOLDER))
+        out = replaceAll(out, QUOTED_PAIR) { m ->
+            val head = sharedHead(m.group(5))
+            if (!isSensitiveQueryKey(m.group(2)) || head == null) {
+                m.group(0)
+            } else {
+                "${m.group(1)}${m.group(2)}${m.group(1)}${m.group(3)}${m.group(4)}$PLACEHOLDER${head.second}${m.group(4)}"
+            }
+        }
+        out = devicePairs(out, EQUALS_NAME, url = false) { isSensitiveQueryKey(it) }
+        out = devicePairs(out, COLON_NAME, url = true) { isSensitiveKey(it) }
+        out = replaceAll(out, CARD_DIGITS) { m -> if (luhn(m.group(0))) PLACEHOLDER else m.group(0) }
+        for (p in patterns) {
+            out = p.matcher(out).replaceAll(Matcher.quoteReplacement(PLACEHOLDER))
+        }
+        return MARKER_RUN.matcher(out).replaceAll(Matcher.quoteReplacement(PLACEHOLDER))
+    }
+
     // ------------------------------------------------------ headers and URLs
 
     /** Lower-cases names, joins multi-value headers, redacts sensitive ones, scrubs the rest. */
@@ -270,6 +432,17 @@ class Redactor @JvmOverloads constructor(
         private val COLON_PAIR = Pattern.compile(
             "(?<![A-Za-z0-9_\\-.])([A-Za-z0-9_\\-.]{2,100})($S*:$S*)([^,${DartText.WS_CLASS}}{\\]\\[]+)",
         )
+
+        // Experience values (D57 e, D58 f): the device pair rules find the name and separator; the value is located
+        // like the shared rule, and a scheme word takes its token (the scheme rule does not run here).
+        private val EQUALS_NAME = Pattern.compile("(?<![A-Za-z0-9_\\-.\\[\\]])([A-Za-z0-9_\\-.\\[\\]]{1,100})=")
+        private val COLON_NAME = Pattern.compile("(?<![A-Za-z0-9_\\-.])([A-Za-z0-9_\\-.]{2,100})($S*:$S*)")
+        private val SCHEME_WORD = Pattern.compile("(?i)bearer|basic|token|digest|apikey|negotiate|ntlm|dpop|hawk")
+        private val SCHEME_TOKEN = Pattern.compile("[${DartText.WS_CLASS}&&[^\\n]]+[^${DartText.WS_CLASS},;&)\\]}\"']+")
+        private val TOKEN_STOP = setOf(','.code, ';'.code, '&'.code, ')'.code, ']'.code, '}'.code)
+        private val MARKER_ONLY = Pattern.compile("^[^\\p{L}\\p{N}]*(?:(?:\\[REDACTED\\]|:redacted)[^\\p{L}\\p{N}]*)+$")
+        private val SHARED_MARKER = Pattern.compile("\\[REDACTED\\]|:redacted")
+        private val MARKER_RUN = Pattern.compile("(?:\\[REDACTED\\]){2,}")
 
         /** Card-number shaped: 13-19 digits starting with a network prefix; Luhn-checked. */
         private val CARD_DIGITS = Pattern.compile("$WB[2-6][0-9](?:[ -]?[0-9]){11,17}$WE")

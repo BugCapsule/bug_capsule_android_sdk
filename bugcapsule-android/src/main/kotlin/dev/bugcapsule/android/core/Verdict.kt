@@ -127,7 +127,15 @@ object Verdicts {
                 if (r.message?.startsWith("dependency.") == true) codes.add("dependency.unsupported")
             }
             ReplayOutcome.NO_ASSERTION -> reasons.add("capsule has no failure assertion")
-            ReplayOutcome.ERROR -> reasons.add("replay error: ${r.message ?: "unknown"}")
+            ReplayOutcome.ERROR -> {
+                val message = r.message.orEmpty()
+                val socketErrors = listOf("socketexception", "connection refused", "timed out", "no route to host", "unreachable", "connection reset")
+                if (message.startsWith("replay server unreachable: ") ||
+                    (message.startsWith("could not load capsule:") && socketErrors.any { message.contains(it, ignoreCase = true) })) {
+                    codes.add("transport.unreachable")
+                }
+                reasons.add("replay error: ${r.message ?: "unknown"}")
+            }
             ReplayOutcome.NOT_REPRODUCED -> {
                 if (r.expectedSignature == null) reasons.add("no expected failure to check")
                 val expected = r.eventsExpected

@@ -80,6 +80,14 @@ class BugCapsuleNavigation @JvmOverloads constructor(
     }
 
     override fun onDestinationChanged(controller: NavController, destination: NavDestination, arguments: Bundle?) {
+        // Experience Analytics screen visits (a no-op unless BugCapsuleExperience was started): the route pattern only, never arguments.
+        if (destination !is NavGraph) {
+            try {
+                val pattern = destination.route ?: "id/" + controller.context.resources.getResourceEntryName(destination.id)
+                dev.bugcapsule.android.experience.BugCapsuleExperience.onNavigationDestination(pattern, controller.context)
+            } catch (_: Exception) {
+            }
+        }
         val s = session ?: return
         if (!s.isObserving) return
         try {

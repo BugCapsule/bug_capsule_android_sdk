@@ -29,6 +29,7 @@ Kotlin-first, with a Java-friendly API.
 - [Replay, verify and keep a regression test](#replay-verify-and-keep-a-regression-test)
 - [Monitoring](#monitoring)
 - [Privacy](#privacy)
+- [Experience Analytics (opt-in, unreleased)](#experience-analytics-opt-in-unreleased)
 - [Emergency recovery (feature guards)](#emergency-recovery-feature-guards)
 - [Going to production](#going-to-production)
 - [Limitations](#limitations)
@@ -578,6 +579,161 @@ BugCapsule.clearLocalData()
   queued ones after 7 days too (`OutboxLimits.maxAgeMs`).
 - Everything is stored under `noBackupFilesDir/bugcapsule`, which is never
   backed up.
+
+## Experience Analytics (opt-in, unreleased)
+
+Session analytics (screens, taps, gestures, scrolls, navigation, errors,
+freezes, custom events, outcomes) and, sampled separately, masked visual
+session recording, for product journeys: funnels, friction, heatmaps and
+playback in the dashboard. It is **off by default** and independent of
+capsules: capsule capture, monitoring and their defaults do not change, and
+apps that never call `BugCapsuleExperience.start()` behave exactly as before.
+
+```kotlin
+BugCapsule.init(this, BuildConfig.BUGCAPSULE_TOKEN)
+BugCapsuleExperience.start()                     // after init; captures nothing yet
+
+// From your consent screen. Each purpose is off until granted and saved on the device.
+BugCapsuleExperience.setConsent(analytics = true, recording = false)
+
+BugCapsuleExperience.identify(accountId)         // after login (only sent if the project enables identity)
+BugCapsuleExperience.track("checkout_started", mapOf("plan" to "pro"))
+BugCapsuleExperience.outcome("checkout", OutcomeStatus.SUCCESS)
+BugCapsuleExperience.reset()                     // on logout
+```
+
+Nothing is captured until **all** of these hold: `start()` ran after
+`BugCapsule.init`, the user granted `analytics`, `setCollectionEnabled` is on,
+and the project's Experience Analytics settings are on (the backend sends an
+`experience` block in `/v1/sdk/config`; without it, from an older backend
+for example, the feature stays off). Recording additionally needs the
+`recording` purpose, `ExperienceOptions.recordingEnabled(true)`, recording on
+in the project and the session to be sampled for recording.
+
+| API | What it does |
+|---|---|
+| `start(options)` / `stop()` | Start; stop and delete what is queued |
+| `setConsent(analytics, recording)` / `consent()` | Per purpose, persisted, callable before `start`. Withdrawing stops at once and deletes that purpose's queue; withdrawing `analytics` also deletes the device id. After `BugCapsule.init` the choice is saved (and a withdrawal deletes queued data) right away even if `start` was not called; a choice made before `init` is saved at `init` |
+| `identify(id)` / `reset()` | Links the session from now on (never earlier events, also while the project config is still loading); an `identity.identify` event marks the point. A different id or `reset()` ends the session and rotates the device id: accounts never share a session |
+| `setScreenName(name)` | Overrides the automatic screen (a pattern like `checkout/payment`, never an id) |
+| `track(name, props)` | Custom event; String/Number/Boolean/null values; keys must be on the project's property allowlist (and yours, if set), others are dropped |
+| `outcome(name, status, props)` | Business outcome seen by the app; stored as **untrusted**. Send trusted outcomes from your server |
+| `setLayoutVersion(v)` | Layout revision for heatmaps |
+| `mask(view)` / `Modifier.bugCapsuleMask()` | Masks a view or composable in recordings and never reports its text |
+| `markRepeatable(view)` / `Modifier.bugCapsuleRepeatable()` | Repeated taps expected (steppers): never a rage tap |
+| `flush()` / `status()` | Upload now; state, session, recording state, counters and queue sizes |
+
+**What is captured automatically**
+
+| | Android Views | Jetpack Compose (`bugcapsule-compose`) | Not supported |
+|---|---|---|---|
+| Screen visits | One visit per screen: the Jetpack Navigation route via `BugCapsuleNavigation` when attached (its Fragments are then not counted again), else top-level Fragments (with `androidx.fragment`), else the resumed Activity. Returning to an Activity restores its last screen | `BugCapsuleScreen(name)`; Navigation Compose via `BugCapsuleNavigationEffect` | Screens inside a single Activity without Fragments, Navigation or `setScreenName` are one screen |
+| Taps, double taps, long presses | Element key from the resource id name (`id/pay_button`), else a structural path; role from the widget; no text | Test tag (`tag/pay`), else a semantics path; role from semantics | Views without ids in lists get structural keys (less stable across layout changes) |
+| Swipes and scroll depth | `ScrollView`, `HorizontalScrollView`, `RecyclerView`/`NestedScrollView` (`ScrollingView`), `AbsListView` | `verticalScroll`/`horizontalScroll`, lazy lists (estimated depth) | WebView content, custom scrollers report only "reached the end" |
+| Back, navigation, lifecycle | Back key, `nav.change` push/pop/back, foreground/background | Same | Predictive back gestures that do not send a Back key count as `pop` |
+| Errors and freezes | Handled exceptions, crashes (session ends `crashed`), ANRs (`freeze`, kind `anr`), linked to the monitoring event, trace and capsule | Same | Native (NDK) crashes end the session at the next launch as `abnormal` |
+| Text inputs | Never captured (no `ui.input` events, no values) | Same | |
+
+**Screen names.** Keys follow the backend's canonical form and are sent with
+`routeMode: "native"`. Names keep their case and spaces (`Step 2: Payment`,
+`Sign in with Google`); whitespace runs become one space, never `-`;
+percent-encoded text is decoded (`/ar/الدفع`). Every `/` segment is checked:
+route arguments (`{id}`) and id-like segments (numbers, UUIDs, hex ids, dates,
+opaque tokens) become `:id`, and segments that carry a secret become
+`:redacted` before anything is stored: card numbers with any separator or
+in any script's digits (`٤١١١…`, also double percent-encoded),
+named one-time codes (`Code 482913`), emails, phone numbers, JWTs, API keys,
+decorated passwords (`Pa55word`) and password-like tokens (8+ characters
+mixing letters, digits and symbols). Plain words such as `Reset password` are
+kept. Query strings and fragments are dropped only from URL-shaped routes
+(starting with `/` or a scheme); in plain names `#` and `?` are text
+(`Order #A12 Summary`). Property values and element labels get the same rules
+with `[REDACTED]` in place (checked whole, then cut to 256), integer
+property values that are card numbers become `[REDACTED]`, element keys get `:redacted`, and an event or
+outcome name that carries a secret is not sent. The value of a secret-named
+`name=value` pair is redacted by position in keys and values, whatever the
+separator (`=`, `==`, `＝`, `:`, `=>`, `->`) or spelling (`name[password]=…`,
+quoted or escaped values, `csrf`, `refresh`, `key`, …). `Bearer`, `Basic`,
+`Token`, `Digest` and `ApiKey` (any case) are redacted before a token-shaped
+value, and after an `Authorization` name before any value; `Token balance` is
+kept. Invisible format characters (RLM, ZWSP, …), encoded separators
+(`&#61;`, `\u003d`, `&colon;`), triple percent-encoding, `name:/value` and
+digits glued to a name (`pin1234=`) do not hide a value. An element label that
+carries a secret is not sent. Card numbers mixing digit scripts or separated
+by whitespace escapes (`&nbsp;`, `\u0020`) are caught. An unquoted value ends
+before the next secret pair inside it, so `password=x/token="v"` becomes
+`password=[REDACTED]/token="[REDACTED]"`; a redaction marker is never
+followed by the value it hid. A scheme word inside a value (`mode=Bearer …`)
+never hides its token, punctuation or a string prefix before a quoted value
+(`password=("…")`, `@"…"`, `r'…'`) does not hide it, and `| + # ?`, tab and
+invisible characters also separate a value from the next secret pair. A
+property value or label longer than 1,024 UTF-16 units is sent as
+`[REDACTED]`, and keys are cut to 1,024 units before they are normalized; if
+normalization ever fails, the value or the event is dropped instead of
+sending it or crashing. The main thread only copies and caps what it captures
+(screen names, tap keys and labels, event properties); every redaction rule
+runs on the SDK's background thread, where each event has a 250 ms scrub
+budget: properties still waiting when it runs out are dropped, and a screen or
+element key that goes over it drops the event. Ordinary events, even with 50
+properties of 256 characters in any script, stay well inside it; drops are
+counted locally (`ea_props_dropped_budget`, never sent) with a one-time Logcat
+warning. A `screenNameMapper` is called on that background thread too. Your `redactKeys` and `redactPatterns` still apply to
+Experience values; crash capsules keep their own, stricter rules. Screen and element keys are at most 200
+UTF-16 units and values 256, cut without splitting an emoji or a redaction
+marker; sending a value the SDK already normalized gives the same value.
+
+**Sessions.** A session ends after `backgroundTimeoutSeconds` (project
+setting, 30 s by default) in the background, so returning from a payment app
+or browser keeps the session; the next one records `continuationOf`. A
+process killed in the background resumes the same session if it comes back
+within the timeout; otherwise the old session is closed with `session.end`.
+Sampled-out sessions send nothing; the sample rate travels with every
+session as the denominator.
+
+**Recording and masking.** Frames are drawn from your own window at most
+2 per second (project `fps`) and only when it drew something new, scaled to
+at most 480 px wide. Mask regions are painted over the frame before it is
+JPEG-encoded, so unmasked pixels are never encoded, stored or sent: all text
+(TextView, Button, EditText), password and other inputs, images (ImageView),
+WebView, SurfaceView, TextureView, VideoView, custom leaf views that may draw
+text, anything under `mask(view)`, and the keyboard area. `FLAG_SECURE`
+windows are never recorded. If mask regions can't be determined the frame is
+dropped. Dialogs, popups, toasts and system UI are separate windows and are
+not recorded. Compose content is masked from its semantics tree (text, text
+fields, passwords, images with semantics, `bugCapsuleMask()`); without
+`bugcapsule-compose` on the classpath, Compose content is masked as a whole.
+Compose images without semantics and text drawn on a Canvas are **not**
+detected: mask them with `Modifier.bugCapsuleMask()`.
+
+**Uploads and limits.** Events are batched (≤ 500 per batch, ≤ 8 KiB per
+event) to `POST /v1/experience/batch` and recordings (gzip, ≤ 1 MiB, ≤ 20
+frames per chunk, ≤ 200 KiB per frame) to `POST /v1/experience/recording`,
+from a background thread with exponential back-off (2 s to 5 min, ±20 %
+jitter, `Retry-After` honored in seconds or as an HTTP date, at most one day) on network errors, 401, 408, 429, 5xx and
+`409 session_unknown`; 400, 413 and 422 drop that batch; 507 ends the
+session's recording. Offline queues live under
+`noBackupFilesDir/bugcapsule/experience` and are bounded (200 batches / 5 MiB
+/ 3 days and 20 chunks / 10 MiB / 1 day by default, `queueLimits` /
+`chunkQueueLimits`; the project's `offlineQueueMb` can only lower them). The
+oldest data goes first and its count is reported as `dropped`. Recording
+uploads respect the project's daily device budget and `uploadOn: wifi`
+(needs `ACCESS_NETWORK_STATE`; without it Wi-Fi-only recordings are held).
+
+**Kill switch and rollback.** The project setting, the backend's global
+switch or `{ "experience": { "enabled": false } }` stop capture at the next
+config fetch and delete queued data on the device; a `403 capture_disabled`
+from the ingest endpoints does the same at once, a `404` (backend without the
+feature) stops it for the process and keeps the queue. The server can stop a
+session's recording (`session.recording: "stop"`). `setCollectionEnabled(false)`
+and `clearLocalData()` cover Experience Analytics too; the consent choice is
+kept by `clearLocalData()`.
+
+**Overhead (host JVM measurements, not device numbers).** 1000 events: about
+15–25 µs CPU and ~16 KiB of short-lived allocations per event, ~300 bytes of
+JSON each (~45 bytes gzip). One 320×470 frame: ~1.6 ms draw + mask and ~0.4 ms JPEG encode
+on the host under Robolectric; expect more on low-end devices. Drawing runs
+on the main thread at ≤ 2 fps; encoding, storage and uploads run on a
+dedicated background thread. Device measurements are pending.
 
 ## Emergency recovery (feature guards)
 
