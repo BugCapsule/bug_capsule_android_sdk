@@ -1,0 +1,9 @@
+
+# Exact synthetic inputs for Experience Analytics privacy and redaction tests.
+b530a06c3ab814117ab717ff215048e839dd3c81:bugcapsule-android/src/test/kotlin/dev/bugcapsule/android/experience/ExperienceFixesTest.kt:stripe-access-token:216
+b530a06c3ab814117ab717ff215048e839dd3c81:bugcapsule-android/src/test/kotlin/dev/bugcapsule/android/experience/ExperienceTestKit.kt:generic-api-key:13
+b530a06c3ab814117ab717ff215048e839dd3c81:bugcapsule-android/src/test/kotlin/dev/bugcapsule/android/experience/ExperienceScreensTest.kt:generic-api-key:264
+b530a06c3ab814117ab717ff215048e839dd3c81:bugcapsule-android/src/test/kotlin/dev/bugcapsule/android/experience/ExperienceScreensTest.kt:generic-api-key:295
+b530a06c3ab814117ab717ff215048e839dd3c81:bugcapsule-android/src/test/resources/experience/privacy-vectors.json:generic-api-key:4829
+b530a06c3ab814117ab717ff215048e839dd3c81:bugcapsule-android/src/test/resources/experience/privacy-vectors.json:stripe-access-token:280
+b530a06c3ab814117ab717ff215048e839dd3c81:bugcapsule-android/src/test/resources/experience/privacy-vectors.json:stripe-access-token:487
