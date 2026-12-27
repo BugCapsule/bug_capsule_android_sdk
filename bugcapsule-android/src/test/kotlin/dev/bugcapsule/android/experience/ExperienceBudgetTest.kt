@@ -80,6 +80,18 @@ class ExperienceBudgetTest {
     }
 
     @Test
+    fun repeatedValuesStillRespectEachKeyAndNewPolicy() {
+        val input = linkedMapOf("p0" to "sample", "p1" to "sample", "p2" to "sample")
+        var calls = 0
+        val first = EaNormalize.cleanProps(input, keys.toSet(), { calls++; it }, { it == "p1" })
+        assertEquals(mapOf("p0" to "sample", "p2" to "sample"), first.first)
+        assertEquals(listOf("p1"), first.second)
+        assertEquals(1, calls)
+        val second = EaNormalize.cleanProps(input, keys.toSet(), { "[REDACTED]" }, { false })
+        assertTrue(second.first.size == 3 && second.first.values.all { it == "[REDACTED]" })
+    }
+
+    @Test
     fun budgetsAreTheDecidedValues() {
         assertEquals(250L, EaNormalize.EXECUTOR_BUDGET_MS)
         assertEquals(1025, EaNormalize.CAPTURE_UNITS)

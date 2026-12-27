@@ -282,10 +282,10 @@ internal object EaNormalize {
         val props = LinkedHashMap<String, Any?>()
         val dropped = ArrayList<String>()
         if (input == null) return props to dropped
-        // Event-local only. Reuse the pure normalizer while still invoking app rules
-        // and checking the budget independently for each allowed property.
-        val shared = HashMap<String, String>()
-        fun normalize(text: String): String = shared.getOrPut(text) { EaPrivacy.scrubText(text, Ea.MAX_PROP_STRING) }
+        // A repeated value needs the same shared and device rules only once
+        // within one event. Never share results across events, users or configs.
+        // Key eligibility, fault handling and budget checks stay per property.
+        val sanitized = HashMap<String, String>()
         for ((key, raw) in input) {
             if (!isPropKey(key) || isSensitiveKey(key) || (key !in RESERVED_PROP_KEYS && key !in allowlist) || props.size >= Ea.MAX_PROP_KEYS) {
                 dropped.add(key)
@@ -308,8 +308,11 @@ internal object EaNormalize {
                 // D62 f: a value over 1,024 UTF-16 units is `[REDACTED]` whole before any rule runs; D62 g: a failure
                 // drops the value.
                 is CharSequence -> guarded("prop", null) {
-                    val clean = normalize(raw.toString().take(MAX_SCRUB_INPUT))
-                    EaPrivacy.cutWhole(deviceScrub(clean, scrub, normalize = ::normalize), Ea.MAX_PROP_STRING)
+                    val text = raw.toString().take(MAX_SCRUB_INPUT)
+                    sanitized.getOrPut(text) {
+                        val clean = EaPrivacy.scrubText(text, Ea.MAX_PROP_STRING)
+                        EaPrivacy.cutWhole(deviceScrub(clean, scrub), Ea.MAX_PROP_STRING)
+                    }
                 }?.takeUnless { budget != null && budget.exceeded() && run { budget.drop(); true } } ?: run {
                     dropped.add(key)
                     continue
@@ -331,15 +334,10 @@ internal object EaNormalize {
      * rules until neither changes the value (at most 4 passes), so what is sent
      * is a backend fixed point and a second pass changes nothing (X-P3-5).
      */
-    fun deviceScrub(
-        shared: String,
-        scrub: (String) -> String,
-        max: Int = Ea.MAX_PROP_STRING,
-        normalize: (String) -> String = { EaPrivacy.scrubText(it, max) },
-    ): String {
+    fun deviceScrub(shared: String, scrub: (String) -> String, max: Int = Ea.MAX_PROP_STRING): String {
         var out = deviceOnce(shared, scrub)
         for (i in 0 until 3) {
-            val again = normalize(out)
+            val again = EaPrivacy.scrubText(out, max)
             val next = if (again == out) out else deviceOnce(again, scrub)
             if (next == out) break
             out = next
