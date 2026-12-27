@@ -224,23 +224,24 @@ internal object EaPrivacy {
         return spans
     }
 
-    /**
-     * Splits a digit run where the digit script changes (backend `scriptRuns`): per UTF-16 unit, a script's zero is the
-     * code minus the digit value. A surrogate half has no value (JS NaN), so it always starts a new run, and so does
-     * the unit after it.
-     */
+    /** Split on script changes by code point, keeping UTF-16 replacement offsets. */
     private fun scriptRuns(run: String): List<Pair<Int, String>> {
-        val out = ArrayList<Pair<Int, StringBuilder>>()
-        var zero: Int? = -1
-        for (i in run.indices) {
-            val ch = run[i]
-            val v = if (Character.isSurrogate(ch)) -1 else Character.digit(ch, 10)
-            val z: Int? = if (v < 0) null else ch.code - v
-            if (z == null || zero == null || z != zero) out.add(i to StringBuilder())
-            zero = z
-            out.last().second.append(ch)
+        val out = ArrayList<Pair<Int, String>>()
+        var zero = -1
+        var start = 0
+        var i = 0
+        while (i < run.length) {
+            val cp = run.codePointAt(i)
+            val z = cp - Character.digit(cp, 10)
+            if (z != zero) {
+                if (i > start) out.add(start to run.substring(start, i))
+                start = i
+                zero = z
+            }
+            i += Character.charCount(cp)
         }
-        return out.map { it.first to it.second.toString() }
+        if (i > start) out.add(start to run.substring(start))
+        return out
     }
 
     fun hasCardNumber(text: String): Boolean = cardSpans(text).isNotEmpty()

@@ -29,7 +29,7 @@ Kotlin-first, with a Java-friendly API.
 - [Replay, verify and keep a regression test](#replay-verify-and-keep-a-regression-test)
 - [Monitoring](#monitoring)
 - [Privacy](#privacy)
-- [Experience Analytics (opt-in, unreleased)](#experience-analytics-opt-in-unreleased)
+- [Experience Analytics (opt-in)](#experience-analytics-opt-in)
 - [Emergency recovery (feature guards)](#emergency-recovery-feature-guards)
 - [Going to production](#going-to-production)
 - [Limitations](#limitations)
@@ -66,16 +66,16 @@ Keep them on the same version.
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("io.github.bugcapsule:bugcapsule-android:0.5.0")
-    implementation("io.github.bugcapsule:bugcapsule-okhttp:0.5.0")
-    implementation("io.github.bugcapsule:bugcapsule-navigation:0.5.0")
-    implementation("io.github.bugcapsule:bugcapsule-compose:0.5.0")   // if you use Compose
-    implementation("io.github.bugcapsule:bugcapsule-ndk:0.5.0")       // optional: native crashes
-    implementation("io.github.bugcapsule:bugcapsule-sqlite:0.5.0")    // optional: SQLite / Room spans
-    implementation("io.github.bugcapsule:bugcapsule-android-play:0.5.0") // optional: Play in-app updates for REQUIRE_UPDATE
-    implementation("io.github.bugcapsule:bugcapsule-patch:0.5.0") // optional: registered logic patches
-    implementation("io.github.bugcapsule:bugcapsule-patch-compose:0.5.0") // optional: registered surfaces
-    androidTestImplementation("io.github.bugcapsule:bugcapsule-android-replay:0.5.0")
+    implementation("io.github.bugcapsule:bugcapsule-android:0.6.0")
+    implementation("io.github.bugcapsule:bugcapsule-okhttp:0.6.0")
+    implementation("io.github.bugcapsule:bugcapsule-navigation:0.6.0")
+    implementation("io.github.bugcapsule:bugcapsule-compose:0.6.0")   // if you use Compose
+    implementation("io.github.bugcapsule:bugcapsule-ndk:0.6.0")       // optional: native crashes
+    implementation("io.github.bugcapsule:bugcapsule-sqlite:0.6.0")    // optional: SQLite / Room spans
+    implementation("io.github.bugcapsule:bugcapsule-android-play:0.6.0") // optional: Play in-app updates for REQUIRE_UPDATE
+    implementation("io.github.bugcapsule:bugcapsule-patch:0.6.0") // optional: registered logic patches
+    implementation("io.github.bugcapsule:bugcapsule-patch-compose:0.6.0") // optional: registered surfaces
+    androidTestImplementation("io.github.bugcapsule:bugcapsule-android-replay:0.6.0")
 }
 ```
 
@@ -500,7 +500,7 @@ pluginManagement {
 }
 
 // app/build.gradle.kts
-plugins { id("io.github.bugcapsule.gradle") version "0.5.0" }
+plugins { id("io.github.bugcapsule.gradle") version "0.6.0" }
 
 bugcapsule {
     url.set("https://api.bugcapsule.com")   // or -PbugcapsuleUrl / BUGCAPSULE_URL
@@ -580,7 +580,7 @@ BugCapsule.clearLocalData()
 - Everything is stored under `noBackupFilesDir/bugcapsule`, which is never
   backed up.
 
-## Experience Analytics (opt-in, unreleased)
+## Experience Analytics (opt-in)
 
 Session analytics (screens, taps, gestures, scrolls, navigation, errors,
 freezes, custom events, outcomes) and, sampled separately, masked visual
@@ -699,7 +699,7 @@ WebView, SurfaceView, TextureView, VideoView, custom leaf views that may draw
 text, anything under `mask(view)`, and the keyboard area. `FLAG_SECURE`
 windows are never recorded. If mask regions can't be determined the frame is
 dropped. Dialogs, popups, toasts and system UI are separate windows and are
-not recorded. Compose content is masked from its semantics tree (text, text
+not recorded. Custom view groups are masked in full unless a toolkit resolver supplies explicit regions. Compose content is masked from its semantics tree (text, text
 fields, passwords, images with semantics, `bugCapsuleMask()`); without
 `bugcapsule-compose` on the classpath, Compose content is masked as a whole.
 Compose images without semantics and text drawn on a Canvas are **not**

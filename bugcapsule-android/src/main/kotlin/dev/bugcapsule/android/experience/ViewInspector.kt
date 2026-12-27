@@ -592,7 +592,8 @@ internal object ViewInspector {
             return
         }
         val res = resolver
-        if (res != null && res.handles(v)) {
+        val resolved = res != null && res.handles(v)
+        if (res != null && resolved) {
             val local = ArrayList<RectF>()
             if (res.maskRects(v, maskAllText, local)) {
                 for (r in local) out.add(RectF(r.left + b.left, r.top + b.top, r.right + b.left, r.bottom + b.top))
@@ -606,6 +607,15 @@ internal object ViewInspector {
             return
         }
         if (v is ViewGroup) {
+            // A custom container can draw private content even when it has no
+            // children or willNotDraw() is true (dispatchDraw). Mask its whole
+            // bounds unless the toolkit provided explicit regions.
+            val type = v.javaClass.name
+            if (!resolved && !type.startsWith("android.widget.") && !type.startsWith("android.view.") &&
+                !type.startsWith("com.android.internal.")) {
+                out.add(b)
+                return
+            }
             for (i in 0 until v.childCount) v.getChildAt(i)?.let { collect(it, root, maskAllText, out) }
             return
         }

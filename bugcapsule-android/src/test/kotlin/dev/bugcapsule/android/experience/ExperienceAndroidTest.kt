@@ -350,6 +350,24 @@ class ExperienceAndroidTest {
     // ------------------------------------------------------------------ frames
 
     @Test
+    fun selfDrawingContainerPixelsAreMaskedEvenWithoutChildren() {
+        val group = object : LinearLayout(ApplicationProvider.getApplicationContext<Application>()) {
+            override fun dispatchDraw(canvas: android.graphics.Canvas) {
+                canvas.drawColor(Color.MAGENTA)
+                super.dispatchDraw(canvas)
+            }
+        }
+        group.layout(0, 0, 120, 120)
+        val raw = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)
+        group.draw(android.graphics.Canvas(raw))
+        assertEquals(Color.MAGENTA, raw.getPixel(60, 60))
+        val frame = FrameRecorder.render(group, true)!!
+        assertEquals(Color.rgb(0x9e, 0x9e, 0x9e), frame.getPixel(60, 60))
+        raw.recycle()
+        frame.recycle()
+    }
+
+    @Test
     fun framesAreMaskedBeforeEncodingAndSecureWindowsAreSkipped() {
         val c = checkoutActivity()
         val decor = c.get().window.decorView

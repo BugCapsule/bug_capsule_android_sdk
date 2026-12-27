@@ -128,13 +128,14 @@ object Verdicts {
             }
             ReplayOutcome.NO_ASSERTION -> reasons.add("capsule has no failure assertion")
             ReplayOutcome.ERROR -> {
+                reasons.add("replay error: ${r.message ?: "unknown"}")
+                // Match the CLI's replay preflight and the Flutter SDK's socket errors.
                 val message = r.message.orEmpty()
+                val prefix = "could not load capsule:"
                 val socketErrors = listOf("socketexception", "connection refused", "timed out", "no route to host", "unreachable", "connection reset")
                 if (message.startsWith("replay server unreachable: ") ||
-                    (message.startsWith("could not load capsule:") && socketErrors.any { message.contains(it, ignoreCase = true) })) {
-                    codes.add("transport.unreachable")
-                }
-                reasons.add("replay error: ${r.message ?: "unknown"}")
+                    (message.startsWith(prefix) && socketErrors.any { message.contains(it, ignoreCase = true) })
+                ) codes.add("transport.unreachable")
             }
             ReplayOutcome.NOT_REPRODUCED -> {
                 if (r.expectedSignature == null) reasons.add("no expected failure to check")
