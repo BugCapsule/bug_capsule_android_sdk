@@ -450,6 +450,10 @@ internal class ExperienceController(
 
     @Volatile
     private var recordingAnswered = initialRecording != null
+    // Restore only purposes the caller hasn't changed during asynchronous startup.
+    private val consentLock = Any()
+    private var analyticsChanged = false
+    private var recordingChanged = false
     private var pendingWrite: Pair<Boolean?, Boolean?>? = initialAnalytics to initialRecording
     private val queue = ArrayList<(ExperienceEngine) -> Unit>()
     val screens = ScreenTracker(this)
@@ -479,10 +483,15 @@ internal class ExperienceController(
         if (a != null) store.put(ExperienceEngine.CONSENT_ANALYTICS, if (a) "1" else "0")
         if (r != null) store.put(ExperienceEngine.CONSENT_RECORDING, if (r) "1" else "0")
         if (a == false) store.put(ExperienceEngine.CONSENT_RECORDING, "0")
-        consentAnalytics = store.get(ExperienceEngine.CONSENT_ANALYTICS) == "1"
+        val savedAnalytics = store.get(ExperienceEngine.CONSENT_ANALYTICS) == "1"
         val rv = store.get(ExperienceEngine.CONSENT_RECORDING)
-        consentRecording = consentAnalytics && rv == "1"
-        recordingAnswered = rv != null
+        synchronized(consentLock) {
+            if (!analyticsChanged) consentAnalytics = savedAnalytics
+            if (!recordingChanged) {
+                consentRecording = consentAnalytics && rv == "1"
+                recordingAnswered = rv != null
+            }
+        }
         val backend = runtime.config.backend
         val transport = overrides?.transport ?: backend?.let { HttpExperienceTransport(it) }
         val host = AndroidExperienceHost(runtime)
@@ -556,21 +565,32 @@ internal class ExperienceController(
     val capturing: Boolean get() = engine?.capturing == true
 
     fun setConsent(analytics: Boolean?, recording: Boolean?) {
-        if (analytics != null) consentAnalytics = analytics
-        if (recording != null) {
-            consentRecording = recording
-            recordingAnswered = true
+        synchronized(consentLock) {
+            if (analytics != null) {
+                analyticsChanged = true
+                consentAnalytics = analytics
+            }
+            if (recording != null || analytics == false) {
+                recordingChanged = true
+                consentRecording = analytics != false && recording == true
+                recordingAnswered = true
+            }
         }
-        if (analytics == false) consentRecording = false
         scheduler.post {
             val e = engine
             if (e == null) {
+                if (disposed) {
+                    // stop() may have cancelled init before the store was opened.
+                    val root = overrides?.storageDir?.let { File(it, "experience") } ?: runtime.experienceDir()
+                    persistConsent(ExperienceStore(root, clock::wall), analytics, recording)
+                    return@post
+                }
                 val (a0, r0) = pendingWrite ?: (null to null)
                 pendingWrite = (analytics ?: a0) to (recording ?: r0)
                 return@post
             }
             analytics?.let { e.store.put(ExperienceEngine.CONSENT_ANALYTICS, if (it) "1" else "0") }
-            if (recording != null || analytics == false) e.store.put(ExperienceEngine.CONSENT_RECORDING, if (consentRecording) "1" else "0")
+            if (recording != null || analytics == false) e.store.put(ExperienceEngine.CONSENT_RECORDING, if (analytics != false && recording == true) "1" else "0")
             when {
                 analytics == false -> e.onAnalyticsConsentWithdrawn()
                 recording == false -> e.onRecordingConsentWithdrawn()

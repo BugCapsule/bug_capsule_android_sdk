@@ -190,6 +190,17 @@ class ExperienceAndroidTest {
     }
 
     @Test
+    fun withdrawalDuringStartupWinsOverStoredGrant() {
+        initSdk()
+        BugCapsuleExperience.setConsent(analytics = true, recording = true)
+        startEa()
+        BugCapsuleExperience.setConsent(analytics = false)
+        flush()
+        assertFalse(BugCapsuleExperience.status().analyticsConsent)
+        assertFalse(BugCapsuleExperience.status().recordingConsent)
+    }
+
+    @Test
     fun noConsentNoCaptureThenConsentCapturesScreensTapsAndScrolls() {
         initSdk()
         startEa()
