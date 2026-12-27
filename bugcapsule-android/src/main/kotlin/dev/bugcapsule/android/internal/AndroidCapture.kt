@@ -62,7 +62,10 @@ internal class AndroidCapture(private val runtime: Runtime, private val host: Ho
         window.callback = RecordingWindowCallback(current, runtime, activity)
     }
 
-    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = guard { wrap(activity) }
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = guard {
+        wrap(activity)
+        runtime.experience?.onActivityCreated(activity)
+    }
 
     override fun onActivityStarted(activity: Activity) = guard {
         started++
@@ -73,6 +76,7 @@ internal class AndroidCapture(private val runtime: Runtime, private val host: Ho
         wrap(activity) // a callback replaced after onCreate is wrapped again
         host.currentWindow = WeakReference(activity.window)
         runtime.onActivityResumed(activity)
+        runtime.experience?.onActivityResumed(activity)
         if (!anchored) anchorOnFirstDraw(activity)
         resumed++
         if (resumed == 1) {
@@ -135,6 +139,13 @@ internal class RecordingWindowCallback(
                 SdkLog.once("pointer capture failed: $e")
             }
         }
+        runtime.experience?.let {
+            try {
+                it.onTouch(event, decor.get())
+            } catch (e: Throwable) {
+                SdkLog.once("experience touch capture failed: $e")
+            }
+        }
         return delegate.dispatchTouchEvent(event)
     }
 
@@ -169,6 +180,12 @@ internal class RecordingWindowCallback(
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+            try {
+                runtime.experience?.onBackKey()
+            } catch (_: Throwable) {
+            }
+        }
         if (runtime.isObserving && event.keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount == 0 &&
             (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP)
         ) {

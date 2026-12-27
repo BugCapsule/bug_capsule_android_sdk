@@ -1,0 +1,91 @@
+{
+  "experience": {
+    "enabled": true,
+    "version": 7,
+    "consent": {
+      "mode": "required"
+    },
+    "analytics": {
+      "sampleRate": 1,
+      "sessionTimeoutSeconds": 1800,
+      "backgroundTimeoutSeconds": 30,
+      "autocapture": {
+        "screens": true,
+        "taps": true,
+        "gestures": true,
+        "scroll": true,
+        "navigation": true,
+        "errors": true,
+        "freezes": true,
+        "inputs": false
+      },
+      "maxEventsPerSession": 5000,
+      "flushIntervalSeconds": 10
+    },
+    "capture": {
+      "elementText": false
+    },
+    "identity": {
+      "enabled": true
+    },
+    "friction": {
+      "deadClick": {
+        "responseMs": 1000,
+        "slowMs": 3000,
+        "deadMs": 3000
+      }
+    },
+    "propertyAllowlist": [
+      "plan",
+      "step",
+      "amount",
+      "coupon_applied"
+    ],
+    "attributionAllowlist": [
+      "utm_source",
+      "utm_medium",
+      "utm_campaign",
+      "utm_content",
+      "utm_term",
+      "referrer_host"
+    ],
+    "urlQueryAllowlist": [],
+    "network": {
+      "mode": "path_status",
+      "headerAllowlist": []
+    },
+    "budgets": {
+      "maxUploadBytesPerDevicePerDay": 20971520,
+      "offlineQueueMb": 5
+    },
+    "recording": {
+      "enabled": true,
+      "sampleRate": 1,
+      "maskAllText": true,
+      "maskAllInputs": true,
+      "maskSelectors": [],
+      "blockSelectors": [],
+      "unmaskSelectors": [],
+      "rules": [],
+      "bufferSeconds": 30,
+      "maxSessionsPerDevicePerDay": 5,
+      "maxBytesPerSession": 10485760,
+      "maxDurationMinutes": 60,
+      "uploadOn": "any",
+      "fps": 2,
+      "quality": "standard"
+    }
+  },
+  "killed": {
+    "enabled": false,
+    "version": 7,
+    "reason": "kill_switch"
+  },
+  "projectOff": {
+    "enabled": false,
+    "version": 7,
+    "reason": "off"
+  },
+  "neverStored": "<omitted>",
+  "operatorOff": "<omitted>"
+}

@@ -43,6 +43,65 @@ data class RemoteCaptureConfig(
      */
     val maxInteractionPayloadBytes: Int? = null,
 ) {
+    /**
+     * Experience Analytics project settings (the `experience` object); null
+     * when the backend left it out (feature off, older backend). Only
+     * `BugCapsuleExperience` reads it; nothing else changes with it.
+     *
+     * Kept out of the primary constructor so the class's binary API (its
+     * constructors, `copy` and `componentN`) stays what earlier releases
+     * compiled against. The generated `copy(...)` does not carry it: use
+     * [withExperience]. Included in [equals] and [hashCode].
+     */
+    var experience: Map<String, Any?>? = null
+        private set
+
+    /** Same as the primary constructor plus [experience]. */
+    constructor(
+        enabled: Boolean,
+        sampleRate: Double,
+        maxCapsuleBytes: Long,
+        captureNetworkBodies: Boolean,
+        redactKeys: List<String>,
+        configTtlSeconds: Long,
+        fetchedAtMs: Long,
+        monitoringEnabled: Boolean = true,
+        errorSampleRate: Double? = null,
+        tracesSampleRate: Double? = null,
+        sessionTracking: Boolean = true,
+        maxBreadcrumbs: Int? = null,
+        tracePropagationTargets: List<String>? = null,
+        disabledAdapters: List<String> = emptyList(),
+        maxInteractionPayloadBytes: Int? = null,
+        experience: Map<String, Any?>?,
+    ) : this(
+        enabled, sampleRate, maxCapsuleBytes, captureNetworkBodies, redactKeys, configTtlSeconds, fetchedAtMs,
+        monitoringEnabled, errorSampleRate, tracesSampleRate, sessionTracking, maxBreadcrumbs, tracePropagationTargets,
+        disabledAdapters, maxInteractionPayloadBytes,
+    ) {
+        this.experience = experience
+    }
+
+    /** A copy with [experience] set. */
+    fun withExperience(experience: Map<String, Any?>?): RemoteCaptureConfig = copy().also { it.experience = experience }
+
+    override fun equals(other: Any?): Boolean =
+        other is RemoteCaptureConfig && componentsEqual(other) && experience == other.experience
+
+    override fun hashCode(): Int = 31 * componentsHash() + (experience?.hashCode() ?: 0)
+
+    private fun componentsEqual(o: RemoteCaptureConfig) = enabled == o.enabled && sampleRate == o.sampleRate &&
+        maxCapsuleBytes == o.maxCapsuleBytes && captureNetworkBodies == o.captureNetworkBodies && redactKeys == o.redactKeys &&
+        configTtlSeconds == o.configTtlSeconds && fetchedAtMs == o.fetchedAtMs && monitoringEnabled == o.monitoringEnabled &&
+        errorSampleRate == o.errorSampleRate && tracesSampleRate == o.tracesSampleRate && sessionTracking == o.sessionTracking &&
+        maxBreadcrumbs == o.maxBreadcrumbs && tracePropagationTargets == o.tracePropagationTargets &&
+        disabledAdapters == o.disabledAdapters && maxInteractionPayloadBytes == o.maxInteractionPayloadBytes
+
+    private fun componentsHash() = listOf(
+        enabled, sampleRate, maxCapsuleBytes, captureNetworkBodies, redactKeys, configTtlSeconds, fetchedAtMs, monitoringEnabled,
+        errorSampleRate, tracesSampleRate, sessionTracking, maxBreadcrumbs, tracePropagationTargets, disabledAdapters, maxInteractionPayloadBytes,
+    ).hashCode()
+
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "enabled" to enabled,
         "sampleRate" to sampleRate,
@@ -59,7 +118,7 @@ data class RemoteCaptureConfig(
         "tracePropagationTargets" to tracePropagationTargets,
         "disabledAdapters" to disabledAdapters,
         "maxInteractionPayloadBytes" to maxInteractionPayloadBytes,
-    )
+    ).also { if (experience != null) it["experience"] = experience }
 
     companion object {
         /** Parses `/v1/sdk/config` (or the cache). Throws [IllegalArgumentException] on wrong types; clamps values. */
@@ -95,6 +154,8 @@ data class RemoteCaptureConfig(
                 tracePropagationTargets = field("tracePropagationTargets", List::class.java)?.map { it.toString() },
                 disabledAdapters = (field("disabledAdapters", List::class.java) ?: emptyList<Any?>()).map { it.toString() }.take(100),
                 maxInteractionPayloadBytes = field("maxInteractionPayloadBytes", Long::class.javaObjectType)?.coerceIn(0, 64L * 1024)?.toInt(),
+                // Additive and never fatal: a malformed block reads as "Experience Analytics off".
+                experience = (j["experience"] as? Map<*, *>)?.entries?.associate { (k, v) -> k.toString() to v },
             )
         }
     }

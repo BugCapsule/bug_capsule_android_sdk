@@ -66,6 +66,9 @@ class ComposeHelpersTest {
         try {
             onNodeWithTag(tag).assertTextEquals(text)
             true
+        } catch (e: IllegalStateException) {
+            if (e.message?.contains("No compose hierarchies") != true) throw e
+            false
         } catch (_: AssertionError) {
             false
         }

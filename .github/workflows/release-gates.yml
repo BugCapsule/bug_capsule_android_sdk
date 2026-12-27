@@ -15,7 +15,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - run: python3 scripts/test_patch_runtime.py
       - run: python3 scripts/validate_patch_runtime.py
-      - run: ./gradlew test lintRelease publishAll
+      - run: ./gradlew --no-parallel --max-workers=2 test lintRelease publishAll
         env:
           # Robolectric fetches its SDK jars outside Gradle's Maven resolver.
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2

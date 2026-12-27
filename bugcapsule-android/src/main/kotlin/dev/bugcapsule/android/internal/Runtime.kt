@@ -244,6 +244,10 @@ internal class Runtime(
     private var mayRecord = false
     private var samplingRoll = 0.0
 
+    /** Experience Analytics, when the app started it (`BugCapsuleExperience.start`); null changes nothing. */
+    @Volatile
+    var experience: dev.bugcapsule.android.experience.ExperienceHooks? = null
+
     /** Activity callbacks for the screen tracer, registered before preparation and attached after it. */
     private var tracerCallbacks: DeferredActivityCallbacks? = null
 
@@ -642,7 +646,10 @@ internal class Runtime(
                 fetch = t::fetchConfig,
                 cache = FileConfigCache(s.configFile),
                 scope = scope(),
-                onChange = { prev, next, rejected -> applyRemote(prev, next, rejected) },
+                onChange = { prev, next, rejected ->
+                    applyRemote(prev, next, rejected)
+                    experience?.onRemoteConfig()
+                },
                 scheduler = { delay, task ->
                     val f = executor.schedule(guarded(task), delay, TimeUnit.MILLISECONDS)
                     Cancellable { f.cancel(false) }
@@ -799,6 +806,10 @@ internal class Runtime(
                 mainThread = android.os.Looper.getMainLooper().thread,
                 isForeground = { foreground },
                 onAnr = { stack, blocked ->
+                    try {
+                        experience?.onAnr(blocked)
+                    } catch (_: Throwable) {
+                    }
                     if (mainProcess) PreviousProcess.noteWatchdogAnr(watchdogAnrFile)
                     journal?.flush()
                     val captured = mon.captureRaw(Level.ERROR, Hint(null, "anr", null), fatal = false) { ev ->
@@ -832,6 +843,41 @@ internal class Runtime(
 
     fun onActivityResumed(activity: android.app.Activity) {
         resumedActivity = java.lang.ref.WeakReference(activity)
+    }
+
+    // ------------------------------------------------ experience analytics
+
+    val isForeground: Boolean get() = foreground
+
+    fun currentActivity(): android.app.Activity? = resumedActivity?.get()
+
+    /** `<sdk storage>/experience` (Experience Analytics queues and state). */
+    fun experienceDir(): File = File(overrides?.storageDir ?: host.storageRoot, EXPERIENCE_DIR)
+
+    /** Collection is allowed (config enabled, consent on, not replaying); the remote kill switch is checked separately. */
+    val experienceCollecting: Boolean get() = config.enabled && !collectionOff && engine == null && !disposed
+
+    /** Capsule capture state of this session, for Experience Analytics session records (same values as the web SDK). */
+    fun experienceCaptureDecision(): String = when {
+        engine != null -> "replaying"
+        !config.enabled || collectionOff || killed -> "disabled"
+        recording -> "scheduled"
+        mode == CaptureMode.PRODUCTION && !mayRecord -> "sampled_out"
+        else -> "not_recording"
+    }
+
+    private fun notifyExperience(captured: Monitoring.Captured?, capsuleId: String?, error: Throwable?, fatal: Boolean) {
+        val hook = experience ?: return
+        try {
+            val kind = when {
+                fatal -> "uncaught"
+                error != null -> "exception"
+                else -> "assertion"
+            }
+            hook.onFailure(captured?.eventId, captured?.traceId, capsuleId, !fatal, kind, fatal)
+        } catch (e: Throwable) {
+            warnOnce("experience error hook failed: $e")
+        }
     }
 
     fun startScreen(name: String, op: String, view: android.view.View?) = screenTracer?.startScreen(name, op, view)
@@ -968,7 +1014,8 @@ internal class Runtime(
         }
         val mon = monitoring?.takeIf { it.active }
         if (!recording) {
-            if (mon != null) failureEvent(mon, failure, error, fatal, null)
+            val captured = if (mon != null) failureEvent(mon, failure, error, fatal, null) else null
+            notifyExperience(captured, null, error, fatal)
             return
         }
         val event = failure.toJson().toMutableMap().also { it.remove("stack") }
@@ -982,6 +1029,7 @@ internal class Runtime(
             capturedSignatures.add(key)
         val capsuleId = if (capture) Ids.uuidV4() else null
         val captured = mon?.let { failureEvent(it, failure, error, fatal, capsuleId) }
+        notifyExperience(captured, capsuleId, error, fatal)
         if (!capture || capsuleId == null) return
         val link = monitoringLink(captured, mon)
         if (fatal) {
@@ -1013,6 +1061,13 @@ internal class Runtime(
 
     fun onLifecycle(state: String) {
         record(EventTypes.LIFECYCLE, mapOf("state" to state))
+        experience?.let {
+            try {
+                it.onLifecycle(state)
+            } catch (e: Throwable) {
+                warnOnce("experience lifecycle hook failed: $e")
+            }
+        }
         if (state == "paused") journal?.flush()
         if (state == "resumed") foreground = true else if (state == "paused") foreground = false
         val mon = monitoring
@@ -1683,6 +1738,10 @@ internal class Runtime(
                 earlyMonitoring.clear()
             }
             monitoring?.disable(purge = false)
+            try {
+                experience?.onCollectionDisabled()
+            } catch (_: Throwable) {
+            }
         } else if (collectionOff) {
             SdkLog.i("collection turned on: capture and monitoring start at the next launch")
         }
@@ -1732,6 +1791,17 @@ internal class Runtime(
         quietly { File(root, "native").listFiles { f -> f.isFile && f.name.endsWith(".crash") }?.forEach { Files.deleteQuietly(it) } }
         quietly { Files.deleteQuietly(s.configFile) }
         for (name in listOf("scope.json", "session.json", "install_id")) quietly { Files.deleteQuietly(File(monitoringDir, name)) }
+        // Experience Analytics: the running engine purges itself; otherwise its files go here (the consent choice stays).
+        val ea = experience
+        if (ea != null) {
+            quietly { ea.onLocalDataCleared() }
+        } else {
+            quietly {
+                val dir = File(root, EXPERIENCE_DIR)
+                for (sub in listOf("batches", "chunks")) File(dir, sub).listFiles()?.forEach { Files.deleteQuietly(it) }
+                File(dir, "state").listFiles()?.forEach { if (!it.name.startsWith("consent_")) Files.deleteQuietly(it) }
+            }
+        }
     }
 
     private fun collectionFile(root: File) = File(root, COLLECTION_FILE)
@@ -2008,6 +2078,11 @@ internal class Runtime(
     }
 
     fun dispose() {
+        try {
+            experience?.dispose()
+        } catch (_: Throwable) {
+        }
+        experience = null
         disposed = true
         anrWatchdog?.shutdown()
         shakeDetector?.stop()
@@ -2029,6 +2104,9 @@ internal class Runtime(
 
         /** The persisted consent choice (`on` / `off`) under the SDK's storage. */
         const val COLLECTION_FILE = "collection"
+
+        /** Experience Analytics storage under the SDK's root. */
+        const val EXPERIENCE_DIR = "experience"
 
         /** Events kept in memory while capture is prepared (BC-ENT-036). */
         const val EARLY_EVENTS = 256
