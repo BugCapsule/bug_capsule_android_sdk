@@ -3,7 +3,6 @@ package dev.bugcapsule.patch
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -97,17 +96,31 @@ class HttpPatchTransport(
         // contentLengthLong needs API 24; a length past Int also goes through here.
         val declared = c.getHeaderField("Content-Length")?.toLongOrNull()
         if (declared != null && declared > max) throw PatchHttpException("response_too_large", c.responseCode)
-        val out = ByteArrayOutputStream(minOf(max, 64 * 1024))
+        // Keep fixed-size blocks until EOF. Growing a contiguous buffer from 8 to
+        // 16 MiB can exhaust small heaps before we reject a 10 MiB + 1 response.
+        val blocks = ArrayList<ByteArray>()
+        var size = 0
         (if (error) c.errorStream ?: return ByteArray(0) else c.inputStream).use { input ->
-            val buf = ByteArray(16 * 1024)
-            while (true) {
-                val n = input.read(buf)
+            val blockSize = 16 * 1024
+            while (size < max) {
+                val offset = size % blockSize
+                if (offset == 0) blocks.add(ByteArray(minOf(blockSize, max - size)))
+                val block = blocks.last()
+                val n = input.read(block, offset, block.size - offset)
                 if (n < 0) break
-                if (out.size() + n > max) throw PatchHttpException("response_too_large", c.responseCode)
-                out.write(buf, 0, n)
+                if (n == 0) throw IOException("Empty stream read")
+                size += n
             }
+            if (size == max && input.read() >= 0) throw PatchHttpException("response_too_large", c.responseCode)
         }
-        return out.toByteArray()
+        val result = ByteArray(size)
+        var position = 0
+        for (block in blocks) {
+            val count = minOf(block.size, size - position)
+            block.copyInto(result, position, 0, count)
+            position += count
+        }
+        return result
     }
 
     private fun refused(status: Int): PatchHttpException = PatchHttpException(
