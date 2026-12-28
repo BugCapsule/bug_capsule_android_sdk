@@ -2,6 +2,7 @@
 
 - Save Experience consent independently of uploads so a quick restart or process exit cannot restore an earlier grant. Retry interrupted queue deletion before restoring collection.
 - Round recording masks outward in output pixels and add a one-pixel margin around fractional edges.
+- Allow a Compose host to declare its screen during the first layout before reporting the Activity class.
 
 ## 0.6.0
 

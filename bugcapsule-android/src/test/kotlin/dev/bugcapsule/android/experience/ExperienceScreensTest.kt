@@ -246,6 +246,25 @@ class ExperienceScreensTest {
     }
 
     @Test
+    fun composeCanDeclareFirstScreenAtFirstLayoutWithoutAnActivityVisit() {
+        initSdk()
+        BugCapsuleExperience.setConsent(true)
+        startEa()
+        flush()
+        val owner = Robolectric.buildActivity(ShopActivity::class.java).create()
+        val activity = owner.get()
+        val compose = androidx.compose.ui.platform.TestComposeHost(activity)
+        activity.setContentView(compose)
+        owner.start().resume()
+        idle()
+        BugCapsuleExperience.onScreenDeclared("home", activity)
+        owner.visible()
+        compose.viewTreeObserver.dispatchOnPreDraw()
+        flush()
+        assertEquals(listOf("home"), views())
+    }
+
+    @Test
     fun consentWithdrawnBeforeStartIsSavedAndPurgesAtOnce() {
         initSdk()
         // A previous launch queued data with consent.

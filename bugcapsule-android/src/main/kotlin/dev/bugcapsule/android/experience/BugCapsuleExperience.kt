@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import androidx.core.view.OneShotPreDrawListener
 import androidx.annotation.RestrictTo
 import androidx.annotation.VisibleForTesting
 import dev.bugcapsule.android.BugCapsule
@@ -759,7 +761,22 @@ internal class ScreenTracker(private val c: ExperienceController) {
         activity = WeakReference(a)
         c.runtime.host.removeFromMain(fallback)
         val last = lastIn[a]
-        if (last != null) emit(last.first, last.second) else c.runtime.host.postToMain(fallback)
+        if (last != null) {
+            emit(last.first, last.second)
+            return
+        }
+        // ComponentActivity.setContent may not run its first composition until
+        // attachment or layout. Let that composition declare the destination
+        // before falling back to the host Activity's class name.
+        val content = a.window?.peekDecorView()?.findViewById<ViewGroup>(android.R.id.content)
+        val compose = content?.getChildAt(0)
+        if (compose != null && ViewInspector.isComposeHost(compose) && !compose.isLaidOut) {
+            OneShotPreDrawListener.add(compose) {
+                if (activity?.get() === a) c.runtime.host.postToMain(fallback)
+            }
+        } else {
+            c.runtime.host.postToMain(fallback)
+        }
     }
 
     /** A top-level fragment of [owner] resumed. */
