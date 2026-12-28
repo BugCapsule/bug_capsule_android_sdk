@@ -361,6 +361,28 @@ class ExperienceAndroidTest {
     // ------------------------------------------------------------------ frames
 
     @Test
+    fun fractionalDownscaleMasksEveryEdgePixelAndAdjacentRoundingFringe() {
+        val group = android.widget.FrameLayout(app)
+        group.setBackgroundColor(Color.WHITE)
+        val secret = TextView(app)
+        secret.setBackgroundColor(Color.MAGENTA)
+        group.addView(secret)
+        group.layout(0, 0, 1000, 500)
+        secret.layout(16, 26, 211, 231)
+        val frame = FrameRecorder.render(group, true)!!
+        try {
+            // [16,211) x [26,231) becomes [7.68,101.28) x [12.48,110.88).
+            for (y in 11..111) for (x in 6..102) {
+                assertEquals("edge at $x,$y", Color.rgb(0x9e, 0x9e, 0x9e), frame.getPixel(x, y))
+            }
+            assertEquals(Color.WHITE, frame.getPixel(1, 1))
+            assertEquals(Color.WHITE, frame.getPixel(110, 112))
+        } finally {
+            frame.recycle()
+        }
+    }
+
+    @Test
     fun selfDrawingContainerPixelsAreMaskedEvenWithoutChildren() {
         val group = object : LinearLayout(ApplicationProvider.getApplicationContext<Application>()) {
             override fun dispatchDraw(canvas: android.graphics.Canvas) {

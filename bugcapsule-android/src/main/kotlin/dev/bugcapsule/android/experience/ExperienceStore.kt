@@ -48,7 +48,8 @@ internal class ExperienceStore(val root: File, private val now: () -> Long = Sys
     init {
         for (d in dirs.values + stateDir) {
             d.mkdirs()
-            Files.removeTemporaryFiles(d)
+            if (d == stateDir) synchronized(ConsentStorage) { Files.removeTemporaryFiles(d) }
+            else Files.removeTemporaryFiles(d)
         }
     }
 
@@ -149,6 +150,13 @@ internal class ExperienceStore(val root: File, private val now: () -> Long = Sys
     fun clear(keep: Set<String> = emptySet()) = synchronized(lock) {
         purge(null)
         stateDir.listFiles()?.forEach { if (it.name !in keep) Files.deleteQuietly(it) }
+    }
+
+    /** Unlike ordinary best-effort cleanup, a withdrawal must prove no stale files remain. */
+    fun purgeWithdrawn(all: Boolean, keep: Set<String>): Boolean = synchronized(lock) {
+        if (all) clear(keep) else purge(QueueKind.CHUNK)
+        dirs.all { (kind, dir) -> (!all && kind == QueueKind.BATCH) || dir.listFiles()?.isEmpty() == true } &&
+            (!all || stateDir.listFiles()?.all { it.name in keep } == true)
     }
 
     fun queuedBytes(kind: QueueKind): Long = list(kind).sumOf { it.size }

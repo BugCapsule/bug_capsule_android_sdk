@@ -66,16 +66,16 @@ Keep them on the same version.
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("io.github.bugcapsule:bugcapsule-android:0.6.0")
-    implementation("io.github.bugcapsule:bugcapsule-okhttp:0.6.0")
-    implementation("io.github.bugcapsule:bugcapsule-navigation:0.6.0")
-    implementation("io.github.bugcapsule:bugcapsule-compose:0.6.0")   // if you use Compose
-    implementation("io.github.bugcapsule:bugcapsule-ndk:0.6.0")       // optional: native crashes
-    implementation("io.github.bugcapsule:bugcapsule-sqlite:0.6.0")    // optional: SQLite / Room spans
-    implementation("io.github.bugcapsule:bugcapsule-android-play:0.6.0") // optional: Play in-app updates for REQUIRE_UPDATE
-    implementation("io.github.bugcapsule:bugcapsule-patch:0.6.0") // optional: registered logic patches
-    implementation("io.github.bugcapsule:bugcapsule-patch-compose:0.6.0") // optional: registered surfaces
-    androidTestImplementation("io.github.bugcapsule:bugcapsule-android-replay:0.6.0")
+    implementation("io.github.bugcapsule:bugcapsule-android:0.6.1")
+    implementation("io.github.bugcapsule:bugcapsule-okhttp:0.6.1")
+    implementation("io.github.bugcapsule:bugcapsule-navigation:0.6.1")
+    implementation("io.github.bugcapsule:bugcapsule-compose:0.6.1")   // if you use Compose
+    implementation("io.github.bugcapsule:bugcapsule-ndk:0.6.1")       // optional: native crashes
+    implementation("io.github.bugcapsule:bugcapsule-sqlite:0.6.1")    // optional: SQLite / Room spans
+    implementation("io.github.bugcapsule:bugcapsule-android-play:0.6.1") // optional: Play in-app updates for REQUIRE_UPDATE
+    implementation("io.github.bugcapsule:bugcapsule-patch:0.6.1") // optional: registered logic patches
+    implementation("io.github.bugcapsule:bugcapsule-patch-compose:0.6.1") // optional: registered surfaces
+    androidTestImplementation("io.github.bugcapsule:bugcapsule-android-replay:0.6.1")
 }
 ```
 
@@ -500,7 +500,7 @@ pluginManagement {
 }
 
 // app/build.gradle.kts
-plugins { id("io.github.bugcapsule.gradle") version "0.6.0" }
+plugins { id("io.github.bugcapsule.gradle") version "0.6.1" }
 
 bugcapsule {
     url.set("https://api.bugcapsule.com")   // or -PbugcapsuleUrl / BUGCAPSULE_URL
@@ -613,7 +613,7 @@ in the project and the session to be sampled for recording.
 | API | What it does |
 |---|---|
 | `start(options)` / `stop()` | Start; stop and delete what is queued |
-| `setConsent(analytics, recording)` / `consent()` | Per purpose, persisted, callable before `start`. Withdrawing stops at once and deletes that purpose's queue; withdrawing `analytics` also deletes the device id. After `BugCapsule.init` the choice is saved (and a withdrawal deletes queued data) right away even if `start` was not called; a choice made before `init` is saved at `init` |
+| `setConsent(analytics, recording)` / `consent()` | Per purpose, persisted, callable before `start`. Withdrawing stops at once and deletes that purpose's queue; withdrawing `analytics` also deletes the device id. After `BugCapsule.init`, explicit changes synchronously write small consent files before returning, even before `start`. Queue cleanup runs on a worker and resumes before collection on restart. A choice made before `init` is saved at `init` |
 | `identify(id)` / `reset()` | Links the session from now on (never earlier events, also while the project config is still loading); an `identity.identify` event marks the point. A different id or `reset()` ends the session and rotates the device id: accounts never share a session |
 | `setScreenName(name)` | Overrides the automatic screen (a pattern like `checkout/payment`, never an id) |
 | `track(name, props)` | Custom event; String/Number/Boolean/null values; keys must be on the project's property allowlist (and yours, if set), others are dropped |

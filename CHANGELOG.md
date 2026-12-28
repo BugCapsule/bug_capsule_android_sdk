@@ -1,3 +1,8 @@
+## 0.6.1
+
+- Save Experience consent independently of uploads so a quick restart or process exit cannot restore an earlier grant. Retry interrupted queue deletion before restoring collection.
+- Round recording masks outward in output pixels and add a one-pixel margin around fractional edges.
+
 ## 0.6.0
 
 - Redact card numbers written with supplementary Unicode digits and preserve adjacent text across mixed digit scripts.

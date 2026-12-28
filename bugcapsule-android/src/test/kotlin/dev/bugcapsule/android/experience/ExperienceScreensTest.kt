@@ -299,6 +299,77 @@ class ExperienceScreensTest {
     }
 
     @Test
+    fun withdrawalSurvivesBlockedUploadImmediateRestartAndLateTasks() {
+        val store = previousLaunch("1", "1")
+        initSdk()
+        val stalled = TaskScheduler(FakeClock())
+        BugCapsuleExperience.testOverrides = ExperienceTestOverrides(transport = ea, scheduler = stalled)
+        BugCapsuleExperience.start()
+        stalled.drain()
+        assertEquals(true to true, BugCapsuleExperience.consent())
+        BugCapsuleExperience.setConsent(true, true)
+        BugCapsuleExperience.setConsent(false)
+        // No queued work has run yet. A killed process can only recover these files.
+        assertEquals("0", store.get(ExperienceEngine.CONSENT_ANALYTICS))
+        assertEquals("0", store.get(ExperienceEngine.CONSENT_RECORDING))
+        BugCapsuleExperience.stop()
+        assertEquals(false to false, BugCapsuleExperience.consent())
+        startEa()
+        flush()
+        assertEquals(ExperienceState.CONSENT_REQUIRED, BugCapsuleExperience.status().state)
+        assertNull(store.get(ExperienceEngine.ANON_KEY))
+        stalled.drain()
+        assertEquals("0", store.get(ExperienceEngine.CONSENT_ANALYTICS))
+        assertEquals("0", store.get(ExperienceEngine.CONSENT_RECORDING))
+    }
+
+    @Test
+    fun recordingOnlyWithdrawalSurvivesProcessLossDuringStartup() {
+        val store = previousLaunch("1", "1")
+        initSdk()
+        val stalled = TaskScheduler(FakeClock())
+        BugCapsuleExperience.testOverrides = ExperienceTestOverrides(transport = ea, scheduler = stalled)
+        BugCapsuleExperience.start()
+        BugCapsuleExperience.setConsent(null, false)
+        assertEquals("1", store.get(ExperienceEngine.CONSENT_ANALYTICS))
+        assertEquals("0", store.get(ExperienceEngine.CONSENT_RECORDING))
+        BugCapsuleExperience.resetForTest()
+        startEa()
+        flush()
+        assertEquals(true to false, BugCapsuleExperience.consent())
+    }
+
+    @Test
+    fun deniedThenRegrantedBeforePurgeStillDropsOldFilesAfterProcessLoss() {
+        val store = previousLaunch("1", "1")
+        ConsentStorage.save(store.root, false, false)
+        ConsentStorage.save(store.root, true, false)
+        initSdk()
+        startEa()
+        flush()
+        assertEquals(true to false, BugCapsuleExperience.consent())
+        assertFalse("device ID rotated", store.get(ExperienceEngine.ANON_KEY) == "9e962de4-87f5-4097-85dc-c2f4fbea2088")
+        assertFalse(ea.batches.contains("{}"))
+    }
+
+    @Test
+    fun incompletePurgeRetainsMarkerAndSuppressesStaleGrant() {
+        val store = previousLaunch("1", "1")
+        ConsentStorage.save(store.root, false, false)
+        // Simulate interruption between the write-ahead record and a choice write.
+        store.put(ExperienceEngine.CONSENT_ANALYTICS, "1")
+        val blocked = File(store.root, "batches/nonempty")
+        blocked.mkdirs()
+        val child = File(blocked, "file").apply { writeText("x") }
+        assertFalse(ConsentStorage.purgePending(store))
+        assertTrue(File(store.root, "consent_purge").exists())
+        assertEquals("0", store.get(ExperienceEngine.CONSENT_ANALYTICS))
+        child.delete()
+        assertTrue(ConsentStorage.purgePending(store))
+        assertFalse(File(store.root, "consent_purge").exists())
+    }
+
+    @Test
     fun consentWithdrawnBeforeInitIsSavedAndPurgesAtInit() {
         val store = previousLaunch(consent = "1", recording = "1")
         BugCapsuleExperience.setConsent(analytics = false) // before BugCapsule.init: no storage yet
