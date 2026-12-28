@@ -362,13 +362,23 @@ class ExperienceAndroidTest {
 
     @Test
     fun fractionalDownscaleMasksEveryEdgePixelAndAdjacentRoundingFringe() {
-        val group = android.widget.FrameLayout(app)
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val group = android.widget.FrameLayout(activity)
+        activity.setContentView(group)
         group.setBackgroundColor(Color.WHITE)
-        val secret = TextView(app)
+        val secret = TextView(activity)
         secret.setBackgroundColor(Color.MAGENTA)
         group.addView(secret)
         group.layout(0, 0, 1000, 500)
         secret.layout(16, 26, 211, 231)
+        // Detached views have no window coordinates. Confirm the input before checking the mask.
+        assertTrue(secret.isAttachedToWindow)
+        assertEquals(RectF(16f, 26f, 211f, 231f), ViewInspector.bounds(secret, group))
+        val raw = Bitmap.createBitmap(1000, 500, Bitmap.Config.ARGB_8888)
+        group.draw(android.graphics.Canvas(raw))
+        assertEquals(Color.MAGENTA, raw.getPixel(16, 26))
+        assertEquals(Color.MAGENTA, raw.getPixel(210, 230))
+        raw.recycle()
         val frame = FrameRecorder.render(group, true)!!
         try {
             // [16,211) x [26,231) becomes [7.68,101.28) x [12.48,110.88).
