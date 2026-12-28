@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import androidx.core.view.OneShotPreDrawListener
 import androidx.annotation.RestrictTo
 import androidx.annotation.VisibleForTesting
 import dev.bugcapsule.android.BugCapsule
@@ -81,7 +83,7 @@ object BugCapsuleExperience {
     @Volatile
     private var controller: ExperienceController? = null
 
-    /** Consent given before [start] (applied and persisted when it starts). */
+    /** Consent given before [start] (persisted once the SDK is initialized). */
     @Volatile
     private var pendingAnalytics: Boolean? = null
 
@@ -140,24 +142,25 @@ object BugCapsuleExperience {
     @JvmOverloads
     fun setConsent(analytics: Boolean?, recording: Boolean? = null) {
         val rec = if (analytics == false) false else recording
-        val c = synchronized(lock) {
-            controller ?: run {
-                if (analytics != null) pendingAnalytics = analytics
-                if (rec != null) pendingRecording = rec
-                // Not started (D38): saved now and, when withdrawn, what was queued is deleted now.
-                val rt = BugCapsule.runtimeOrNull()
-                if (rt != null) {
-                    persistBeforeStart(rt, analytics, rec)
-                } else {
-                    // Before init nothing can be deleted yet: remember the withdrawal so a later re-grant
-                    // (also before init) can't skip its purge (QA EA-24 A-P3-1).
-                    if (analytics == false) withdrawnBeforeInit = withdrawnBeforeInit or WITHDREW_ANALYTICS
-                    if (rec == false) withdrawnBeforeInit = withdrawnBeforeInit or WITHDREW_RECORDING
-                }
-                null
+        synchronized(lock) {
+            savedConsent = null
+            controller?.let {
+                it.setConsent(analytics, rec)
+                return
             }
-        } ?: return
-        c.setConsent(analytics, rec)
+            if (analytics != null) pendingAnalytics = analytics
+            if (rec != null) pendingRecording = rec
+            // Not started (D38): saved now and, when withdrawn, what was queued is deleted now.
+            val rt = BugCapsule.runtimeOrNull()
+            if (rt != null) {
+                persistBeforeStart(rt, analytics, rec)
+            } else {
+                // Before init nothing can be deleted yet: remember the withdrawal so a later re-grant
+                // (also before init) can't skip its purge (QA EA-24 A-P3-1).
+                if (analytics == false) withdrawnBeforeInit = withdrawnBeforeInit or WITHDREW_ANALYTICS
+                if (rec == false) withdrawnBeforeInit = withdrawnBeforeInit or WITHDREW_RECORDING
+            }
+        }
     }
 
     private const val WITHDREW_ANALYTICS = 1
@@ -174,6 +177,9 @@ object BugCapsuleExperience {
     private fun persistBeforeStart(rt: Runtime, analytics: Boolean?, recording: Boolean?, always: Boolean = false) {
         if (analytics == null && recording == null && !always) return
         val overrideDir = testOverrides?.storageDir?.let { File(it, "experience") }
+        if (analytics != null || recording != null) {
+            ConsentStorage.save(overrideDir ?: rt.experienceDir(), analytics, recording)
+        }
         val previous = beforeStart
         beforeStart = try {
             rt.submit(java.util.concurrent.Callable<Any?> {
@@ -181,7 +187,7 @@ object BugCapsuleExperience {
                     previous?.get(5, TimeUnit.SECONDS)
                 } catch (_: Exception) {
                 }
-                // Resolved here: the storage root touches the file system, never on the calling thread.
+                // A read-only request resolves the storage root on the worker.
                 val dir = overrideDir ?: rt.experienceDir()
                 // Only reading, and Experience Analytics never ran here: create nothing.
                 if (analytics == null && recording == null && !dir.isDirectory) {
@@ -189,8 +195,7 @@ object BugCapsuleExperience {
                     return@Callable null
                 }
                 val store = ExperienceStore(dir, System::currentTimeMillis)
-                ExperienceController.persistConsent(store, analytics, recording)
-                savedConsent = readConsent(store)
+                savedConsent = if (ConsentStorage.purgePending(store)) readConsent(store) else false to false
                 null
             })
         } catch (e: Exception) {
@@ -451,10 +456,11 @@ internal class ExperienceController(
     @Volatile
     private var recordingAnswered = initialRecording != null
     // Restore only purposes the caller hasn't changed during asynchronous startup.
+    @Volatile
+    private var purgeBlocked = false
     private val consentLock = Any()
-    private var analyticsChanged = false
-    private var recordingChanged = false
-    private var pendingWrite: Pair<Boolean?, Boolean?>? = initialAnalytics to initialRecording
+    private var analyticsChanged = initialAnalytics != null
+    private var recordingChanged = initialRecording != null
     private val queue = ArrayList<(ExperienceEngine) -> Unit>()
     val screens = ScreenTracker(this)
     private val touches = TouchTracker(this)
@@ -477,16 +483,11 @@ internal class ExperienceController(
         }
         val root = overrides?.storageDir?.let { File(it, "experience") } ?: runtime.experienceDir()
         val store = ExperienceStore(root, clock::wall)
-        // Consent: what the app said before start() wins over what was persisted.
-        val (a, r) = pendingWrite ?: (null to null)
-        pendingWrite = null
-        if (a != null) store.put(ExperienceEngine.CONSENT_ANALYTICS, if (a) "1" else "0")
-        if (r != null) store.put(ExperienceEngine.CONSENT_RECORDING, if (r) "1" else "0")
-        if (a == false) store.put(ExperienceEngine.CONSENT_RECORDING, "0")
+        purgeBlocked = !ConsentStorage.purgePending(store)
         val savedAnalytics = store.get(ExperienceEngine.CONSENT_ANALYTICS) == "1"
         val rv = store.get(ExperienceEngine.CONSENT_RECORDING)
         synchronized(consentLock) {
-            if (!analyticsChanged) consentAnalytics = savedAnalytics
+            if (!analyticsChanged) consentAnalytics = !purgeBlocked && savedAnalytics
             if (!recordingChanged) {
                 consentRecording = consentAnalytics && rv == "1"
                 recordingAnswered = rv != null
@@ -502,7 +503,7 @@ internal class ExperienceController(
             transport = transport,
             scheduler = scheduler,
             clock = clock,
-            consent = { Consent(consentAnalytics, consentAnalytics && consentRecording, recordingAnswered) },
+            consent = { Consent(!purgeBlocked && consentAnalytics, !purgeBlocked && consentAnalytics && consentRecording, recordingAnswered) },
             random = overrides?.random ?: Random(),
             recorderFactory = overrides?.recorderFactory ?: RecorderFactory { h ->
                 FrameRecorder(
@@ -576,21 +577,15 @@ internal class ExperienceController(
                 recordingAnswered = true
             }
         }
+        val root = overrides?.storageDir?.let { File(it, "experience") } ?: runtime.experienceDir()
+        ConsentStorage.save(root, analytics, recording)
         scheduler.post {
             val e = engine
             if (e == null) {
-                if (disposed) {
-                    // stop() may have cancelled init before the store was opened.
-                    val root = overrides?.storageDir?.let { File(it, "experience") } ?: runtime.experienceDir()
-                    persistConsent(ExperienceStore(root, clock::wall), analytics, recording)
-                    return@post
-                }
-                val (a0, r0) = pendingWrite ?: (null to null)
-                pendingWrite = (analytics ?: a0) to (recording ?: r0)
+                if (disposed) ConsentStorage.purgePending(ExperienceStore(root, clock::wall))
                 return@post
             }
-            analytics?.let { e.store.put(ExperienceEngine.CONSENT_ANALYTICS, if (it) "1" else "0") }
-            if (recording != null || analytics == false) e.store.put(ExperienceEngine.CONSENT_RECORDING, if (analytics != false && recording == true) "1" else "0")
+            purgeBlocked = !ConsentStorage.purgePending(e.store)
             when {
                 analytics == false -> e.onAnalyticsConsentWithdrawn()
                 recording == false -> e.onRecordingConsentWithdrawn()
@@ -717,20 +712,7 @@ internal class ExperienceController(
         val KEEP_ON_PURGE = setOf(
             ExperienceEngine.CONSENT_ANALYTICS, ExperienceEngine.CONSENT_RECORDING, ExperienceEngine.REC_DAY_KEY, ExperienceEngine.UP_DAY_KEY,
         )
-
-        /** Saves a consent choice and deletes what a withdrawn purpose had stored (no engine running). */
-        fun persistConsent(store: ExperienceStore, analytics: Boolean?, recording: Boolean?) {
-            analytics?.let { store.put(ExperienceEngine.CONSENT_ANALYTICS, if (it) "1" else "0") }
-            if (analytics == false) {
-                store.put(ExperienceEngine.CONSENT_RECORDING, "0")
-                store.clear(keep = KEEP_ON_PURGE) // queues, session, device id
-            } else if (recording != null) {
-                store.put(ExperienceEngine.CONSENT_RECORDING, if (recording) "1" else "0")
-                if (!recording) store.purge(QueueKind.CHUNK)
-            }
-        }
     }
-
 }
 
 /**
@@ -779,7 +761,22 @@ internal class ScreenTracker(private val c: ExperienceController) {
         activity = WeakReference(a)
         c.runtime.host.removeFromMain(fallback)
         val last = lastIn[a]
-        if (last != null) emit(last.first, last.second) else c.runtime.host.postToMain(fallback)
+        if (last != null) {
+            emit(last.first, last.second)
+            return
+        }
+        // ComponentActivity.setContent may not run its first composition until
+        // attachment or layout. Let that composition declare the destination
+        // before falling back to the host Activity's class name.
+        val content = a.window?.peekDecorView()?.findViewById<ViewGroup>(android.R.id.content)
+        val compose = content?.getChildAt(0)
+        if (compose != null && ViewInspector.isComposeHost(compose) && !compose.isLaidOut) {
+            OneShotPreDrawListener.add(compose) {
+                if (activity?.get() === a) c.runtime.host.postToMain(fallback)
+            }
+        } else {
+            c.runtime.host.postToMain(fallback)
+        }
     }
 
     /** A top-level fragment of [owner] resumed. */

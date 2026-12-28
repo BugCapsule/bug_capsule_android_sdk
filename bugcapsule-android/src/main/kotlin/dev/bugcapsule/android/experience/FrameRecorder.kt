@@ -15,6 +15,8 @@ import androidx.core.view.WindowInsetsCompat
 import dev.bugcapsule.android.core.Json
 import java.io.ByteArrayOutputStream
 import java.lang.ref.WeakReference
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /** One masked, encoded frame of a `mobile.frames` chunk (contract §8.2). */
 internal class EncodedFrame(val t: Long, val w: Int, val h: Int, val quality: Int, val base64: String)
@@ -297,7 +299,17 @@ internal class FrameRecorder(
                 val c = Canvas(bmp)
                 c.scale(scale, scale)
                 decor.draw(c)
-                for (r in rects) c.drawRect(r, textPaint)
+                // Mask in output pixels on a fresh canvas. A scaled rectangle rounds
+                // to the nearest pixel and can leave a one-pixel strip of private data.
+                // Expand beyond every touched pixel for fractional window positions.
+                val masks = Canvas(bmp)
+                for (r in rects) {
+                    require(r.left.isFinite() && r.top.isFinite() && r.right.isFinite() && r.bottom.isFinite())
+                    masks.drawRect(
+                        floor(r.left * scale) - 1f, floor(r.top * scale) - 1f,
+                        ceil(r.right * scale) + 1f, ceil(r.bottom * scale) + 1f, textPaint,
+                    )
+                }
             } catch (e: Throwable) {
                 bmp.recycle()
                 return null
