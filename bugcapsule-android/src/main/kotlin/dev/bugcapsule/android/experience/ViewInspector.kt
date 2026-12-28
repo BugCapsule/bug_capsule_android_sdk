@@ -92,6 +92,17 @@ interface ExperienceViewResolver {
     fun maskRects(view: View, maskAllText: Boolean, out: MutableList<RectF>): Boolean
 }
 
+/**
+ * An optional recording-only capability for toolkit resolvers. An exact, reviewed
+ * structural container may delegate masking to its children without changing
+ * which view receives a touch. Unknown containers must return false. Exceptions
+ * discard the frame through [ViewInspector.maskRects].
+ */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+interface ExperienceMaskContainerResolver {
+    fun canInspectChildren(view: ViewGroup): Boolean
+}
+
 /** Views the app marked for masking or as repeatable controls (weak keys: no leaks). */
 internal object ExperienceMarks {
     val masked: MutableMap<View, Boolean> = Collections.synchronizedMap(WeakHashMap())
@@ -612,7 +623,8 @@ internal object ViewInspector {
             // bounds unless the toolkit provided explicit regions.
             val type = v.javaClass.name
             if (!resolved && !type.startsWith("android.widget.") && !type.startsWith("android.view.") &&
-                !type.startsWith("com.android.internal.")) {
+                !type.startsWith("com.android.internal.") &&
+                (res as? ExperienceMaskContainerResolver)?.canInspectChildren(v) != true) {
                 out.add(b)
                 return
             }

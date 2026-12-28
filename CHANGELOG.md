@@ -1,3 +1,7 @@
+## 0.6.2
+
+Add a recording-only hook for toolkit integrations to identify reviewed structural containers. Touch traversal is unchanged. Unrecognized custom groups remain fully masked, and a failing resolver causes the frame to be dropped. This change alone does not enable recording in a wrapper.
+
 ## 0.6.1
 
 - Save Experience consent independently of uploads so a quick restart or process exit cannot restore an earlier grant. Retry interrupted queue deletion before restoring collection.
