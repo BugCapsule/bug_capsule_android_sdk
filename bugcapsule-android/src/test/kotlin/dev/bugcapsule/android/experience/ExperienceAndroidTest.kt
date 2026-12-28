@@ -496,6 +496,43 @@ class ExperienceAndroidTest {
     }
 
     @Test
+    fun structuralMasksKeepTouchTraversalAndFailClosed() {
+        val activity = checkoutActivity().get()
+        val container = object : LinearLayout(activity) {}
+        val input = EditText(activity)
+        container.addView(input)
+        container.layout(0, 0, 300, 200)
+        input.layout(0, 0, 80, 40)
+        fun rects(): List<RectF> = mutableListOf<RectF>().also {
+            assertTrue(ViewInspector.maskRects(container, true, it))
+        }
+        val full = RectF(0f, 0f, 300f, 200f)
+        assertEquals(listOf(full), rects())
+        var approved = false
+        var throws = false
+        ViewInspector.resolver = object : ExperienceViewResolver, ExperienceMaskContainerResolver {
+            override fun handles(view: View) = false
+            override fun element(view: View, x: Float, y: Float): ResolvedElement? = null
+            override fun scrollDepth(view: View, x: Float, y: Float, vertical: Boolean): Double? = null
+            override fun maskRects(view: View, maskAllText: Boolean, out: MutableList<RectF>) = false
+            override fun canInspectChildren(view: ViewGroup): Boolean {
+                if (throws) error("unknown")
+                return approved && view === container
+            }
+        }
+        try {
+            assertEquals(listOf(full), rects())
+            approved = true
+            assertEquals(listOf(RectF(0f, 0f, 80f, 40f)), rects())
+            assertTrue(ViewInspector.hit(container, 5f, 5f) === input)
+            throws = true
+            assertFalse(ViewInspector.maskRects(container, true, mutableListOf()))
+        } finally {
+            ViewInspector.resolver = null
+        }
+    }
+
+    @Test
     fun maskRegionsFailClosedWhenAResolverThrows() {
         val c = checkoutActivity()
         ViewInspector.resolver = object : ExperienceViewResolver {
