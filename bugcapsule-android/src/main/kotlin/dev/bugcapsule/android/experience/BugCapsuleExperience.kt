@@ -330,6 +330,11 @@ object BugCapsuleExperience {
     @JvmStatic
     fun status(): ExperienceStatus = controller?.status() ?: offStatus()
 
+    /** For toolkit bridges only. A later native start must never inherit a bridge's recording permission. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    @JvmStatic
+    fun startedWith(options: ExperienceOptions): Boolean = controller?.options === options
+
     // ------------------------------------------------------------ helpers
 
     /** The navigation integration reports a destination route pattern (`/product/{id}`). */

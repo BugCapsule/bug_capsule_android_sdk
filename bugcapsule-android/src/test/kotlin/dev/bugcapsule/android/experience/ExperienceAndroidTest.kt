@@ -496,6 +496,24 @@ class ExperienceAndroidTest {
     }
 
     @Test
+    fun bridgeOwnershipTracksTheActualOptionsInstance() {
+        initSdk()
+        val bridge = ExperienceOptions.builder().recordingEnabled(true).build()
+        val host = ExperienceOptions.builder().recordingEnabled(true).build()
+        assertFalse(BugCapsuleExperience.startedWith(bridge))
+        startEa(bridge)
+        assertTrue(BugCapsuleExperience.startedWith(bridge))
+        BugCapsuleExperience.start(host)
+        assertFalse(BugCapsuleExperience.startedWith(host))
+        assertTrue(BugCapsuleExperience.startedWith(bridge))
+        BugCapsuleExperience.stop()
+        assertFalse(BugCapsuleExperience.startedWith(bridge))
+        startEa(host)
+        assertFalse(BugCapsuleExperience.startedWith(bridge))
+        assertTrue(BugCapsuleExperience.startedWith(host))
+    }
+
+    @Test
     fun structuralMasksKeepTouchTraversalAndFailClosed() {
         val activity = checkoutActivity().get()
         val container = object : LinearLayout(activity) {}
