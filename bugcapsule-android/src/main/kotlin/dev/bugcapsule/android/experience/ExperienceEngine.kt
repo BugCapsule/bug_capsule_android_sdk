@@ -220,6 +220,7 @@ internal class ExperienceEngine(
     private val consent: () -> Consent,
     private val random: Random = Random(),
     private val recorderFactory: RecorderFactory? = null,
+    private val frameDeliveryAllowed: Boolean = true,
 ) {
     @Volatile
     var state: ExperienceState = ExperienceState.OFF
@@ -703,7 +704,7 @@ internal class ExperienceEngine(
         val r = host.remote() ?: return false
         if (r.rejected || !r.enabled) return false
         if (kind == QueueKind.CHUNK) {
-            if (acked.isEmpty() || !consent().recording) return false
+            if (!frameDeliveryAllowed || acked.isEmpty() || !consent().recording) return false
             val e = eff ?: return false
             // Device budget (budgets.maxUploadBytesPerDevicePerDay) applies to recordings; analytics stay complete.
             if (uploadedToday() >= e.remote.maxUploadBytesPerDevicePerDay) return false
@@ -1268,7 +1269,7 @@ internal class ExperienceEngine(
             s.recReason = reason
             writeSession()
         }
-        if (!e.recordingAllowed) {
+        if (!frameDeliveryAllowed || !e.recordingAllowed) {
             stopRecorder()
             return set(RecordingState.DISABLED, e.recordingRate)
         }
@@ -1397,7 +1398,7 @@ internal class ExperienceEngine(
         val live = session?.id == sessionId && session?.recState == RecordingState.RECORDING
         val f = finishing
         val ending = f != null && f.first == sessionId && clock.wall() < f.second
-        return state == ExperienceState.ACTIVE && (live || ending) && consent().recording
+        return frameDeliveryAllowed && state == ExperienceState.ACTIVE && (live || ending) && consent().recording
     }
 
     private fun storeChunk(s: EaSession, body: ByteArray): Boolean {

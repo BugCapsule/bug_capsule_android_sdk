@@ -105,7 +105,27 @@ object BugCapsuleExperience {
      */
     @JvmStatic
     @JvmOverloads
-    fun start(options: ExperienceOptions = ExperienceOptions.defaults()): ExperienceStatus {
+    fun start(options: ExperienceOptions = ExperienceOptions.defaults()): ExperienceStatus =
+        startInternal(options, false)
+
+    @JvmStatic
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun startFromBridge(options: ExperienceOptions): ExperienceStatus = startInternal(options, true)
+
+    @JvmStatic
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun recordingBlockedByBridge(): Boolean = controller?.recordingBlockedByBridge == true
+
+    // A merged manifest marker applies even before the bridge has loaded.
+    internal fun requiresBridgeRecordingOwner(context: Context): Boolean = try {
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+        info.metaData?.containsKey("dev.bugcapsule.REQUIRE_BRIDGE_RECORDING_OWNER") == true
+    } catch (_: Exception) {
+        true
+    }
+
+    private fun startInternal(options: ExperienceOptions, fromBridge: Boolean): ExperienceStatus {
         synchronized(lock) {
             controller?.let { return it.status() }
             val rt = BugCapsule.runtimeOrNull()
@@ -115,7 +135,11 @@ object BugCapsuleExperience {
             }
             if (rt.isReplaying) return offStatus()
             if (ViewInspector.resolver == null) ViewInspector.resolver = composeResolver()
-            val c = ExperienceController(rt, options, testOverrides, pendingAnalytics, pendingRecording)
+            val restricted = !fromBridge && requiresBridgeRecordingOwner(rt.host.application)
+            val blocked = restricted && options.recordingEnabled
+            val effective = if (blocked) options.toBuilder().recordingEnabled(false).build() else options
+            val c = ExperienceController(rt, effective, testOverrides, pendingAnalytics, pendingRecording,
+                bridgeRequired = restricted, recordingBlockedByBridge = blocked)
             pendingAnalytics = null
             pendingRecording = null
             controller = c
@@ -408,6 +432,8 @@ internal class ExperienceController(
     private val overrides: ExperienceTestOverrides?,
     initialAnalytics: Boolean?,
     initialRecording: Boolean?,
+    private val bridgeRequired: Boolean = false,
+    val recordingBlockedByBridge: Boolean = false,
 ) : ExperienceHooks {
     private val executor: ScheduledThreadPoolExecutor? = if (overrides?.scheduler != null) {
         null
@@ -510,6 +536,7 @@ internal class ExperienceController(
             clock = clock,
             consent = { Consent(!purgeBlocked && consentAnalytics, !purgeBlocked && consentAnalytics && consentRecording, recordingAnswered) },
             random = overrides?.random ?: Random(),
+            frameDeliveryAllowed = !bridgeRequired,
             recorderFactory = overrides?.recorderFactory ?: RecorderFactory { h ->
                 FrameRecorder(
                     h, scheduler,

@@ -496,6 +496,40 @@ class ExperienceAndroidTest {
     }
 
     @Test
+    fun missingPackageFailsClosed() {
+        val missing = object : android.content.ContextWrapper(app) {
+            override fun getPackageName() = "dev.bugcapsule.missing"
+        }
+        assertTrue(BugCapsuleExperience.requiresBridgeRecordingOwner(missing))
+    }
+
+    @Test
+    fun markedHostCannotStartRecordingBeforeBridge() {
+        initSdk()
+        val pm = app.packageManager
+        val pkg = pm.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_META_DATA)
+        val info = requireNotNull(pkg.applicationInfo)
+        val old = info.metaData
+        try {
+            info.metaData = android.os.Bundle().apply {
+                putBoolean("dev.bugcapsule.REQUIRE_BRIDGE_RECORDING_OWNER", true)
+            }
+            shadowOf(pm).installPackage(pkg)
+            val options = ExperienceOptions.builder().recordingEnabled(true).build()
+            startEa(options)
+            assertTrue(BugCapsuleExperience.recordingBlockedByBridge())
+            assertFalse(BugCapsuleExperience.startedWith(options))
+            BugCapsuleExperience.stop()
+            BugCapsuleExperience.startFromBridge(options)
+            assertFalse(BugCapsuleExperience.recordingBlockedByBridge())
+            assertTrue(BugCapsuleExperience.startedWith(options))
+        } finally {
+            info.metaData = old
+            shadowOf(pm).installPackage(pkg)
+        }
+    }
+
+    @Test
     fun bridgeOwnershipTracksTheActualOptionsInstance() {
         initSdk()
         val bridge = ExperienceOptions.builder().recordingEnabled(true).build()
