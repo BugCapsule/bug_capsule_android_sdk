@@ -27,7 +27,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     // EA-59: RecyclerView geometry tests (test only; the SDK reads RecyclerView through ScrollingView).
-    testImplementation("androidx.recyclerview:recyclerview:1.1.0")
+    testImplementation("androidx.recyclerview:recyclerview:1.4.0")
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.datastore.preferences.core)
     testImplementation(libs.coroutines.core)
