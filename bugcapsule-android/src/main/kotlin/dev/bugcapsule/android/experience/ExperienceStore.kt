@@ -159,5 +159,30 @@ internal class ExperienceStore(val root: File, private val now: () -> Long = Sys
             (!all || stateDir.listFiles()?.all { it.name in keep } == true)
     }
 
+    /** An app adopting a bridge must never send frames recorded by the old host.
+     * Commit the owner last. A failed cleanup or write keeps frame delivery closed.
+     * A missing marker belongs to the legacy standalone native SDK.
+     */
+    fun prepareFrameDelivery(bridge: Boolean): Boolean = synchronized(lock) {
+        val key = "bridge_frames_v1"
+        val marker = File(stateDir, key)
+        try {
+            if (bridge && get(key) == "1") return@synchronized true
+            if (!bridge && !marker.exists()) return@synchronized true
+            if (!purgeWithdrawn(false, emptySet())) return@synchronized false
+            remove(ExperienceEngine.ACKED_KEY)
+            if (File(stateDir, ExperienceEngine.ACKED_KEY).exists()) return@synchronized false
+            if (bridge) {
+                put(key, "1")
+                get(key) == "1"
+            } else {
+                remove(key)
+                !marker.exists()
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun queuedBytes(kind: QueueKind): Long = list(kind).sumOf { it.size }
 }

@@ -1,3 +1,7 @@
+## 0.6.5
+
+Clear queued frames and recording acknowledgements when switching between the standalone SDK and a bridge. Preserve analytics and same-owner offline retries. If ownership cannot be saved, recording and frame uploads stay off.
+
 ## 0.6.4
 
 Bridge integrations can declare the application metadata key `dev.bugcapsule.REQUIRE_BRIDGE_RECORDING_OWNER`. Its presence blocks native recording and queued frame uploads before bridge startup and on later native restarts. If application metadata cannot be read, native recording stays off. Standalone apps with readable metadata and no marker retain their existing behavior.
