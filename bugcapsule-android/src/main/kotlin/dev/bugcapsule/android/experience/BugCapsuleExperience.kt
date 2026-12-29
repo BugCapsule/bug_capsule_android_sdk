@@ -139,7 +139,7 @@ object BugCapsuleExperience {
             val blocked = restricted && options.recordingEnabled
             val effective = if (blocked) options.toBuilder().recordingEnabled(false).build() else options
             val c = ExperienceController(rt, effective, testOverrides, pendingAnalytics, pendingRecording,
-                bridgeRequired = restricted, recordingBlockedByBridge = blocked)
+                bridgeRequired = restricted, recordingBlockedByBridge = blocked, fromBridge = fromBridge)
             pendingAnalytics = null
             pendingRecording = null
             controller = c
@@ -434,6 +434,7 @@ internal class ExperienceController(
     initialRecording: Boolean?,
     private val bridgeRequired: Boolean = false,
     val recordingBlockedByBridge: Boolean = false,
+    private val fromBridge: Boolean = false,
 ) : ExperienceHooks {
     private val executor: ScheduledThreadPoolExecutor? = if (overrides?.scheduler != null) {
         null
@@ -536,7 +537,8 @@ internal class ExperienceController(
             clock = clock,
             consent = { Consent(!purgeBlocked && consentAnalytics, !purgeBlocked && consentAnalytics && consentRecording, recordingAnswered) },
             random = overrides?.random ?: Random(),
-            frameDeliveryAllowed = !bridgeRequired,
+            frameDeliveryAllowed = !bridgeRequired && (!fromBridge || options.recordingEnabled) &&
+                store.prepareFrameDelivery(fromBridge),
             recorderFactory = overrides?.recorderFactory ?: RecorderFactory { h ->
                 FrameRecorder(
                     h, scheduler,
