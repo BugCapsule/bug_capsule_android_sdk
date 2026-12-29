@@ -1,3 +1,7 @@
+## 0.6.4
+
+Bridge integrations can declare the application metadata key `dev.bugcapsule.REQUIRE_BRIDGE_RECORDING_OWNER`. Its presence blocks native recording and queued frame uploads before bridge startup and on later native restarts. If application metadata cannot be read, native recording stays off. Standalone apps with readable metadata and no marker retain their existing behavior.
+
 ## 0.6.3
 
 Allow toolkit bridges to check whether the active experience controller uses their own options instance. A later native session must not inherit recording authorization from an earlier bridge session.
